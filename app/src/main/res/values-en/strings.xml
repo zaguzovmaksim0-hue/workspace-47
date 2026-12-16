@@ -96,12 +96,12 @@
     <string name="signing_confirmation_title">Signing request</string>
     <string name="signing_site">Site: %1$s</string>
     <string name="signing_service">Service: %1$s</string>
-    <string name="signing_support_level">Compatibility: %1$s</string>
-    <string name="compatibility_status_verified_e2e">Tested in a real transaction</string>
-    <string name="compatibility_status_verified_contract">Checked against technical requirements, not tested in a real transaction</string>
-    <string name="compatibility_status_experimental">Experimental</string>
-    <string name="compatibility_status_browse_only">Limited compatibility</string>
-    <string name="compatibility_status_unsupported">Unsupported</string>
+    <string name="signing_support_level">Before signing: %1$s</string>
+    <string name="compatibility_status_verified_e2e">Review the document and the recipient.</string>
+    <string name="compatibility_status_verified_contract">Check what the website is asking you to do.</string>
+    <string name="compatibility_status_experimental">Check the requirements for this service.</string>
+    <string name="compatibility_status_browse_only">Opening a page does not authorise a signature.</string>
+    <string name="compatibility_status_unsupported">You cannot complete this action in the app.</string>
     <string name="signing_operation">Operation: %1$s</string>
     <string name="signing_certificate">Certificate: %1$s</string>
     <string name="signing_format">Format: %1$s</string>
@@ -157,7 +157,7 @@
     <string name="catalog_location_unavailable_title">We could not detect your region</string>
     <string name="catalog_location_unavailable_copy">Location detection may take time or be unavailable. Choose your region manually.</string>
     <string name="catalog_location_outside_title">Location outside Spain</string>
-    <string name="catalog_location_outside_copy">This catalog is organized by territories of Spain. Choose a region manually.</string>
+    <string name="catalog_location_outside_copy">Choose a region in Spain to see its services.</string>
     <string name="catalog_open_location_settings">Open settings</string>
     <string name="catalog_open_permissions">Open permissions</string>
     <string name="catalog_choose_manually">Choose manually</string>
@@ -294,8 +294,8 @@
     <string name="legal_about">Version information</string>
     <string name="legal_back">Back</string>
     <string name="legal_load_error">Could not open the document on this device. See the documentation on the official project page.</string>
-    <string name="compatibility_unverified_operation">We have not confirmed that this works in a real transaction. Check the result and the portal receipt before repeating it.</string>
-    <string name="compatibility_operation_notice">Compatibility depends on the portal and the operation. Some features have not been tested in real transactions. Always check the result from the agency.</string>
+    <string name="compatibility_unverified_operation">Before trying again, check the result and look for the receipt on the website.</string>
+    <string name="compatibility_operation_notice">Each service has its own requirements. Always check the result on the website.</string>
     <string name="certificate_retention_label">Unlock period: %1$s</string>
     <string name="certificate_retention_fifteen_minutes">15 minutes</string>
     <string name="certificate_retention_one_hour">1 hour</string>
@@ -308,7 +308,7 @@
     <string name="pdf_preview_unavailable">Preview unavailable.</string>
     <string name="pdf_preview_pages">Page 1 of %1$d</string>
     <string name="pdf_preview_description">Preview of the first PDF page</string>
-    <string name="catalog_verified_on">Verified on %1$s</string>
+    <string name="catalog_verified_on">Information as of %1$s</string>
     <string name="local_signing_title">Sign a file on this device</string>
     <string name="local_signing_unlock">Unlock a certificate to sign your file.</string>
     <string name="local_signing_unnamed">file</string>

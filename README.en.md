@@ -2,7 +2,9 @@
 
 [Español](README.md) · English
 
-Sign PDFs and use your digital certificate to access Spanish public services on your Android phone.
+Firma Mobile is an Android app compatible with AutoFirma. Use your digital certificate to sign documents and access Spanish public services from your phone.
+
+Services include the Spanish tax agency (AEAT), Social Security, the Junta de Andalucía, the Comunidad de Madrid, the Xunta de Galicia and other public authorities.
 
 **Independent, unofficial project.** Firma Mobile is not affiliated with any public authority and is not the official AutoFirma app.
 
@@ -10,16 +12,14 @@ Sign PDFs and use your digital certificate to access Spanish public services on 
 
 ## What would you like to do?
 
-- **Find a service.** In **Portals**, look for the Spanish tax agency (AEAT), Social Security’s Import@ss or the Comunidad de Madrid’s Registro Electrónico General. You don’t need a certificate to search.
+These steps are for **0.2.25**. The [public release, 0.2.12](https://github.com/zaguzovmaksim0-hue/workspace-47/releases/tag/v0.2.12), saves the signature in a separate file. Keep the original too.
+
+- **Find a service.** In **Portals**, search by agency or by what you need to do. You don’t need a certificate to search.
 - **Sign in to a government website.** Select your certificate on the home screen and enter its password. Check the website address before signing in.
 - **Sign a PDF.** In **Documents**, choose **Sign PDF**. Review the document, confirm and save the signed copy. The original stays unchanged.
 - **Check a signature.** You can check a PDF offline to see whether its signed content has changed. This does not prove the signer’s identity.
 
-## Will it work for my service?
-
-Certificate sign-in has been tested on the Junta de Andalucía’s Oficina Virtual and the Gobierno de Aragón’s SIRAW. Finding a website does not guarantee that you can sign in, sign a document or submit an application. The app is experimental and [published versions](https://github.com/zaguzovmaksim0-hue/workspace-47/releases) may have fewer features.
-
-**Signing a document does not submit it.** If you submit an application, save the receipt from the website. If you don’t see a receipt, check the status before trying again.
+**Signing a document does not submit it.** Each service has its own requirements. If you submit an application, save the receipt from the website. If you don’t see a receipt, check the status before trying again.
 
 ## What do you need?
 

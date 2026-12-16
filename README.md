@@ -2,7 +2,9 @@
 
 Español · [English](README.en.md)
 
-Firma documentos PDF y entra en las sedes electrónicas de España con tu certificado digital desde un móvil Android.
+Firma Mobile es un cliente para Android compatible con AutoFirma. Usa tu certificado digital para firmar documentos y hacer trámites desde el móvil.
+
+Puedes acceder a servicios de la Agencia Tributaria (AEAT), la Seguridad Social, la Junta de Andalucía, la Comunidad de Madrid, la Xunta de Galicia y otras administraciones españolas.
 
 **Proyecto independiente y no oficial.** No pertenece a ninguna administración pública ni es la aplicación oficial AutoFirma.
 
@@ -10,16 +12,14 @@ Firma documentos PDF y entra en las sedes electrónicas de España con tu certif
 
 ## ¿Qué quieres hacer?
 
-- **Buscar una sede.** En **Portales**, busca el área personal de la Agencia Tributaria (AEAT), Import@ss de la Seguridad Social o el Registro Electrónico General de la Comunidad de Madrid. Para buscar no necesitas certificado.
+Estos pasos corresponden a **0.2.25**. En la [versión pública 0.2.12](https://github.com/zaguzovmaksim0-hue/workspace-47/releases/tag/v0.2.12), la firma de archivos se guarda por separado. Conserva también el original.
+
+- **Buscar una sede.** En **Portales**, escribe el nombre del organismo o del trámite. Puedes buscar sin certificado.
 - **Identificarte en una sede.** Elige tu certificado en **Inicio** y escribe su contraseña. Comprueba la dirección de la sede antes de identificarte.
 - **Firmar un PDF.** En **Documentos**, elige **Firmar PDF**. Revisa el documento y confirma la firma. Guarda la copia firmada: el original no cambia.
 - **Comprobar una firma.** Puedes revisar sin conexión si ha cambiado el contenido firmado de un PDF. Esta comprobación no acredita la identidad del firmante.
 
-## ¿Funciona para mi trámite?
-
-Se ha probado el acceso con certificado a la Oficina Virtual de la Junta de Andalucía y a SIRAW del Gobierno de Aragón. Encontrar una sede no garantiza que puedas entrar, firmar o enviar una solicitud. La aplicación está en pruebas y las [versiones publicadas](https://github.com/zaguzovmaksim0-hue/workspace-47/releases) pueden tener menos funciones.
-
-**Firmar no es presentar.** Si envías una solicitud, guarda el justificante de la sede. Si no lo ves, consulta el estado del trámite antes de repetirlo.
+**Firmar no es presentar.** Cada trámite tiene sus requisitos. Si envías una solicitud, guarda el justificante de la sede. Si no lo ves, consulta el estado del trámite antes de repetirlo.
 
 ## ¿Qué necesitas?
 

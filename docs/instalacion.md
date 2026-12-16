@@ -1,17 +1,17 @@
 # Instalación y primeros pasos
 
-Firma Mobile funciona en **Android 8.0 o posterior**. Es una aplicación independiente y no oficial. No es AutoFirma ni pertenece a ninguna administración pública.
+Firma Mobile funciona en **Android 8.0 o posterior**. Es compatible con AutoFirma, pero es una aplicación independiente y no oficial. No pertenece a ninguna administración pública.
 
 ## Instalar la aplicación
+
+En la [versión pública 0.2.12](https://github.com/zaguzovmaksim0-hue/workspace-47/releases/tag/v0.2.12), **Firmar un archivo local** guarda la firma en un archivo aparte. Conserva ambos archivos. En **0.2.25** también puedes guardar una copia del PDF con la firma dentro. No instales una versión más antigua para actualizar la aplicación.
 
 1. Busca el archivo de instalación para Android (`.apk`) en las [versiones publicadas por el proyecto](https://github.com/zaguzovmaksim0-hue/workspace-47/releases). Si usas la versión que te facilitó directamente el desarrollador, pídele una actualización compatible.
 2. Comprueba el origen y la versión del archivo. Si no puedes verificarlo o Android te avisa de un riesgo, no lo instales. Nadie necesita tu certificado ni tu contraseña para darte la aplicación.
 3. Abre el archivo en **Descargas** y pulsa **Instalar**. Si Android pide permiso para instalar desde esa aplicación, concédelo solo si confías en el archivo. Retira el permiso al terminar.
-4. Abre **Firma Mobile**. Si solo quieres buscar un trámite, entra en **Portales**. No necesitas añadir un certificado.
+4. Abre **Firma Mobile**. Para buscar un trámite sin certificado, pulsa **Explorar sedes sin desbloquear el certificado** en 0.2.12 o **Portales** en 0.2.25.
 
-Esta guía describe la versión 0.2.25. La última [versión publicada](https://github.com/zaguzovmaksim0-hue/workspace-47/releases/latest) puede ser anterior y tener otras pantallas o funciones. No instales una versión más antigua para actualizar la aplicación.
-
-## Usar tu certificado
+## Usar tu certificado en 0.2.25
 
 En **Inicio**, elige tu archivo `.p12` o `.pfx`, escribe su contraseña y elige durante cuánto tiempo quedará desbloqueado: 15 minutos, una hora o 24 horas. Si no tienes un certificado, solicítalo a una entidad emisora. Firma Mobile no lo expide.
 

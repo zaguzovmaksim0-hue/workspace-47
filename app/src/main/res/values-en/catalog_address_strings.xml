@@ -13,5 +13,5 @@
     <string name="catalog_address_clipboard_empty">There is no address to paste. You can type one instead.</string>
     <string name="catalog_address_destination">Destination: %1$s</string>
     <string name="catalog_address_back_to_top">↑ Address</string>
-    <string name="catalog_search_clear">Clear catalog search</string>
+    <string name="catalog_search_clear">Clear service search</string>
 </resources>

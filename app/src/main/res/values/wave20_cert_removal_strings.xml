@@ -2,5 +2,5 @@
 <resources>
     <string name="wave20_cert_removal_title">Quitar certificado</string>
     <string name="wave20_cert_removal_record_warning">El certificado se quitará de la lista de esta aplicación. El archivo original no se borrará ni se revocará el certificado.</string>
-    <string name="wave20_cert_removal_key_warning">Se borrará para siempre la clave privada del almacén seguro del dispositivo (KeyStore). Para volver a usarla necesitarás una copia .p12 o .pfx y su contraseña. No se borra el archivo original ni se revoca el certificado.</string>
+    <string name="wave20_cert_removal_key_warning">Se borrará para siempre la clave privada del almacén seguro del dispositivo. Para volver a usarla necesitarás una copia .p12 o .pfx y su contraseña. No se borra el archivo original ni se revoca el certificado.</string>
 </resources>

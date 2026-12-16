@@ -2,7 +2,7 @@
 <resources>
     <string name="native_multiphase_service">Servei de signatura: %1$s</string>
     <string name="native_multiphase_count">Documents al lot: %1$d</string>
-    <string name="native_multiphase_delegated">Quan confirmis, enviaràs al servei indicat el certificat públic i les dades o les seves referències. El servei prepara les dades (PRE) que signaràs amb la teva clau. Si el telèfon no pot interpretar les dades PRE, no pot comprovar que corresponguin al document que veus. Continua només si confies en el servei. Pot ser que només se signi una part del lot o que el servei el desi abans de respondre.</string>
+    <string name="native_multiphase_delegated">Quan confirmis, enviaràs al servei indicat el certificat públic i les dades o les seves referències. El servei prepara les dades que signaràs amb la teva clau. Si el telèfon no pot interpretar aquestes dades, no pot comprovar que corresponguin al document que veus. Continua només si confies en el servei. Pot ser que només se signi una part del lot o que el servei el desi abans de respondre.</string>
     <string name="native_multiphase_cosign">Afegeix una signatura al document</string>
     <string name="native_multiphase_countersign">Afegir la meva signatura per confirmar signatures anteriors mitjançant el servei</string>
     <string name="native_multiphase_batch">Signatura per lots</string>

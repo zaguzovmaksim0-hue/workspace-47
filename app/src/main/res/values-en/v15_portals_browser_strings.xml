@@ -1,11 +1,11 @@
 <resources>
     <string name="v15_portal_open">Open portal</string>
     <string name="v15_portal_guides">Step-by-step guides</string>
-    <string name="v15_portal_verified">Verified</string>
-    <string name="v15_portal_legend">The procedure was tested from start to finish. The portal may have changed since then.</string>
+    <string name="v15_portal_verified">Selection</string>
+    <string name="v15_portal_legend">Choose All to search all sites.</string>
     <string name="v15_portal_step">%1$d. %2$s</string>
-    <string name="v15_portal_listed">The website’s domain is listed in the directory. Review the request before you sign.</string>
-    <string name="v15_portal_unlisted">The website’s domain has not been verified. Check the address against an official source.</string>
+    <string name="v15_portal_listed">The address is on the list of public services. Review the request before signing.</string>
+    <string name="v15_portal_unlisted">The app does not recognise this address. Check it against an official source before entering any details.</string>
     <string name="v15_portal_idn">Some characters in the address look like others. Check the address against an official source.</string>
     <string name="v15_portal_print">Save or print as PDF</string>
     <string name="v15_portal_print_body">The page at %1$s may contain personal data. Android will send its contents to your chosen print service.</string>

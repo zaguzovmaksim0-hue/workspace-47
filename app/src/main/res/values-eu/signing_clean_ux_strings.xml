@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="signing_clean_compatibility_notice">Ez dira eragiketa guztiak benetako izapideetan probatu. Egiaztatu beti emaitza atarian.</string>
+    <string name="signing_clean_compatibility_notice">Sinatzeak ez du esan nahi eskaera aurkeztu denik. Begiratu emaitza egoitzan.</string>
     <string name="signing_clean_policy_notice">Sinadurak sinatzeko arauen identifikatzailea eta aztarna digitala jasoko ditu. Aplikazioak ez ditu arauak egiaztatu. Sinatzeak ez du frogatzen arauak betetzen direnik. Berrikusi xehetasunak berretsi aurretik.</string>
     <string name="signing_clean_hash_notice">Egoitzak aztarna digital bat bidali du, ez jatorrizko dokumentua. Aztarna hori sinatuko duzu. Aplikazioak ez du berriro kalkulatuko eta ezin du egiaztatu zein dokumenturi dagokion. Berrikusi izapidea berretsi aurretik.</string>
 </resources>

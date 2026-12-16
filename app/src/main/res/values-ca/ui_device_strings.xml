@@ -29,8 +29,8 @@
         <item quantity="one">servei</item>
         <item quantity="other">serveis</item>
     </plurals>
-    <string name="catalog_legend_verified">verificat</string>
-    <string name="catalog_legend_unverified">sense verificar</string>
+    <string name="catalog_legend_verified">a la selecció</string>
+    <string name="catalog_legend_unverified">altres portals</string>
     <string name="certificate_validity_not_yet_valid">Certificat encara no vàlid</string>
     <string name="certificate_validity_expired">Certificat caducat</string>
     <string name="certificate_validity_expiring_soon">El certificat caduca aviat</string>

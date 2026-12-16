@@ -13,5 +13,5 @@
     <string name="catalog_address_clipboard_empty">No hi ha cap adreça per enganxar. La pots escriure.</string>
     <string name="catalog_address_destination">Destinació: %1$s</string>
     <string name="catalog_address_back_to_top">↑ Adreça</string>
-    <string name="catalog_search_clear">Neteja la cerca del catàleg</string>
+    <string name="catalog_search_clear">Esborra la cerca de seus</string>
 </resources>

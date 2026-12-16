@@ -1,11 +1,11 @@
 <resources>
     <string name="v15_portal_open">Abrir sede</string>
     <string name="v15_portal_guides">Trámites paso a paso</string>
-    <string name="v15_portal_verified">Verificados</string>
-    <string name="v15_portal_legend">Se comprobó el trámite de principio a fin. La sede puede haber cambiado desde entonces.</string>
+    <string name="v15_portal_verified">Selección</string>
+    <string name="v15_portal_legend">Para buscar en todos los portales, pulsa «Todos».</string>
     <string name="v15_portal_step">%1$d. %2$s</string>
-    <string name="v15_portal_listed">El dominio de la web está en el directorio. Revisa el trámite antes de firmar.</string>
-    <string name="v15_portal_unlisted">No se ha verificado el dominio de la web. Comprueba la dirección en una fuente oficial.</string>
+    <string name="v15_portal_listed">La dirección figura en la lista de sedes. Revisa la solicitud antes de firmar.</string>
+    <string name="v15_portal_unlisted">La aplicación no reconoce esta dirección. Compruébala en una fuente oficial antes de introducir datos.</string>
     <string name="v15_portal_idn">Algunos caracteres de la dirección se parecen a otros. Compruébala en una fuente oficial.</string>
     <string name="v15_portal_print">Guardar o imprimir como PDF</string>
     <string name="v15_portal_print_body">La página de %1$s puede contener datos personales. Android entregará su contenido al servicio de impresión que elijas.</string>

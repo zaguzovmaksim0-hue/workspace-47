@@ -13,5 +13,5 @@
     <string name="catalog_address_clipboard_empty">Non hai ningún enderezo para pegar. Podes escribilo.</string>
     <string name="catalog_address_destination">Destino: %1$s</string>
     <string name="catalog_address_back_to_top">↑ Enderezo</string>
-    <string name="catalog_search_clear">Limpar a busca do catálogo</string>
+    <string name="catalog_search_clear">Borrar a busca de sedes</string>
 </resources>

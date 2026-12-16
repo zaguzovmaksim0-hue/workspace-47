@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="catalog_verification_copy">Só as sedes marcadas como verificadas se comprobaron de principio a fin con esta aplicación.</string>
+    <string name="catalog_verification_copy">O punto indica os portais que aparecen en «Selección». Comproba o enderezo antes de identificarte.</string>
     <string name="native_afirma_reason">Código para o servizo de axuda: %1$s</string>
 </resources>

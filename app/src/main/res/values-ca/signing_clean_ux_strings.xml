@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="signing_clean_compatibility_notice">No s’han provat totes les operacions en tràmits reals. Comprova sempre el resultat al portal.</string>
+    <string name="signing_clean_compatibility_notice">Signar no és presentar. Comprova el resultat a la seu.</string>
     <string name="signing_clean_policy_notice">La signatura inclourà l’identificador i l’empremta digital d’unes regles de signatura que l’aplicació no ha verificat. Això no demostra que es compleixin. Revisa els detalls abans de confirmar.</string>
     <string name="signing_clean_hash_notice">La seu ha enviat una empremta digital, no el document original. Signaràs aquesta empremta sense que l’aplicació torni a calcular-la ni pugui comprovar a quin document correspon. Revisa el tràmit abans de confirmar.</string>
 </resources>

@@ -13,5 +13,5 @@
     <string name="catalog_address_clipboard_empty">Ez dago itsasteko helbiderik. Eskuz idatz dezakezu.</string>
     <string name="catalog_address_destination">Helmuga: %1$s</string>
     <string name="catalog_address_back_to_top">↑ Helbidea</string>
-    <string name="catalog_search_clear">Garbitu katalogoko bilaketa</string>
+    <string name="catalog_search_clear">Garbitu egoitzen bilaketa</string>
 </resources>

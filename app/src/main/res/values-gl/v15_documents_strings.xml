@@ -40,7 +40,7 @@
     <string name="dv_select">Escoller ficheiros (máx. %1$d)</string>
     <string name="dv_limit">Menos de %1$d bytes</string>
     <string name="dv_unavailable">Non se puido completar. Revisa os datos, o formato e o tamaño.</string>
-    <string name="dv_sign_scope">A túa sinatura (formato PAdES) engadirase a unha copia do PDF. Non se envía nada a ningún portal.</string>
+    <string name="dv_sign_scope">A túa sinatura engadirase a unha copia do PDF. Non se envía nada a ningún portal.</string>
     <string name="dv_pick_pdf">Escoller PDF</string>
     <string name="dv_shared">Este PDF vén doutra aplicación. Se o recoñeces, ábreo para revisalo antes de asinar.</string>
     <string name="dv_review">Revisar sen asinar</string>

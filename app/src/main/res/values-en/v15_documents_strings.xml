@@ -40,7 +40,7 @@
     <string name="dv_select">Choose files (max. %1$d)</string>
     <string name="dv_limit">Under %1$d bytes</string>
     <string name="dv_unavailable">Could not complete this. Check the details, format and size.</string>
-    <string name="dv_sign_scope">Your signature (PAdES format) will be added to a copy of the PDF. Nothing is sent to any portal.</string>
+    <string name="dv_sign_scope">Your signature will be added to a copy of the PDF. Nothing is sent to any portal.</string>
     <string name="dv_pick_pdf">Choose PDF</string>
     <string name="dv_shared">Another app shared this PDF. If you recognise it, open it for review before signing.</string>
     <string name="dv_review">Review without signing</string>

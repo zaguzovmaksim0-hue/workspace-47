@@ -29,8 +29,8 @@
         <item quantity="one">service</item>
         <item quantity="other">services</item>
     </plurals>
-    <string name="catalog_legend_verified">verified</string>
-    <string name="catalog_legend_unverified">not verified</string>
+    <string name="catalog_legend_verified">in the selection</string>
+    <string name="catalog_legend_unverified">other sites</string>
     <string name="certificate_validity_not_yet_valid">Certificate not yet valid</string>
     <string name="certificate_validity_expired">Certificate expired</string>
     <string name="certificate_validity_expiring_soon">Certificate expires soon</string>

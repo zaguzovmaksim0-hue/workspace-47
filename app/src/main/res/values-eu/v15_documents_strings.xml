@@ -40,7 +40,7 @@
     <string name="dv_select">Aukeratu fitxategiak (gehienez %1$d)</string>
     <string name="dv_limit">%1$d byte baino gutxiago</string>
     <string name="dv_unavailable">Ezin izan da osatu. Berrikusi datuak, formatua eta tamaina.</string>
-    <string name="dv_sign_scope">Zure sinadura (PAdES formatuan) PDF fitxategiaren kopia bati gehituko zaio. Ez da ezer bidaliko inongo ataritara.</string>
+    <string name="dv_sign_scope">Zure sinadura PDF fitxategiaren kopia bati gehituko zaio. Ez da ezer bidaliko inongo ataritara.</string>
     <string name="dv_pick_pdf">Aukeratu PDF bat</string>
     <string name="dv_shared">Beste aplikazio batek PDF hau partekatu du. Ezagutzen baduzu, ireki eta berrikusi sinatu aurretik.</string>
     <string name="dv_review">Berrikusi sinatu gabe</string>

@@ -2,7 +2,7 @@
 <resources>
     <string name="native_multiphase_service">Servizo de sinatura: %1$s</string>
     <string name="native_multiphase_count">Documentos no lote: %1$d</string>
-    <string name="native_multiphase_delegated">Ao confirmar, enviarás ao servizo indicado o teu certificado público e os datos ou as súas referencias. O servizo prepara os datos (PRE) que asinarás coa túa clave. Se o teléfono non pode interpretar os datos PRE, non pode comprobar que correspondan ao documento que ves. Continúa só se confías no servizo. Pode que só se asine parte do lote ou que o servizo o garde antes de responder.</string>
+    <string name="native_multiphase_delegated">Ao confirmar, enviarás ao servizo indicado o teu certificado público e os datos ou as súas referencias. O servizo prepara os datos que asinarás coa túa clave. Se o teléfono non pode interpretar eses datos, non pode comprobar que correspondan ao documento que ves. Continúa só se confías no servizo. Pode que só se asine parte do lote ou que o servizo o garde antes de responder.</string>
     <string name="native_multiphase_cosign">Engadir unha sinatura ao documento</string>
     <string name="native_multiphase_countersign">Engadir a miña sinatura para confirmar sinaturas anteriores mediante o servizo</string>
     <string name="native_multiphase_batch">Sinatura por lotes</string>

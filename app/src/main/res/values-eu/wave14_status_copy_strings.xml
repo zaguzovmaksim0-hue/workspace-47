@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave14_status_checked">Berrikusita, baina atarian probatu gabe</string>
-    <string name="wave14_status_trial">Probak egiten ari gara</string>
-    <string name="wave14_status_browse">Kontsultetarako soilik. Ez da probatu sinatu daitekeen.</string>
+    <string name="wave14_status_checked">Begiratu zer eskatzen dizun egoitzak.</string>
+    <string name="wave14_status_trial">Begiratu izapidearen baldintzak.</string>
+    <string name="wave14_status_browse">Orria irekitzeak ez du sinatzeko baimenik ematen.</string>
     <string name="wave14_status_sign_fuerteventura">Sinatu eskaera bat Fuerteventurako Kabildoan</string>
     <string name="wave14_status_sign_gran_canaria">Sinatu eskaera bat Kanaria Handiko Kabildoan</string>
     <string name="wave14_status_sign_mineco">Sinatu eskaera orokor bat Ekonomia, Merkataritza eta Enpresa Ministerioan</string>

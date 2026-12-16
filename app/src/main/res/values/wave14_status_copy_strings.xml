@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave14_status_checked">Revisado; falta probarlo en el portal</string>
-    <string name="wave14_status_trial">En pruebas</string>
-    <string name="wave14_status_browse">Solo consultas. No se ha probado si se puede firmar.</string>
+    <string name="wave14_status_checked">Comprueba qué te pide la sede.</string>
+    <string name="wave14_status_trial">Consulta los requisitos del trámite.</string>
+    <string name="wave14_status_browse">Abrir la página no autoriza ninguna firma.</string>
     <string name="wave14_status_sign_fuerteventura">Firmar una solicitud en el Cabildo de Fuerteventura</string>
     <string name="wave14_status_sign_gran_canaria">Firmar una solicitud en el Cabildo de Gran Canaria</string>
     <string name="wave14_status_sign_mineco">Firmar una solicitud general ante el Ministerio de Economía, Comercio y Empresa</string>

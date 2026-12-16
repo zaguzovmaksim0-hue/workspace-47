@@ -2,7 +2,7 @@
 <resources>
     <string name="native_multiphase_service">Servicio de firma: %1$s</string>
     <string name="native_multiphase_count">Documentos en el lote: %1$d</string>
-    <string name="native_multiphase_delegated">Al confirmar, enviarás al servicio indicado tu certificado público y los datos o sus referencias. El servicio prepara los datos (PRE) que firmarás con tu clave. Si el teléfono no puede interpretar los datos PRE, no puede comprobar que correspondan al documento que ves. Continúa solo si confías en el servicio. Puede que solo se firme parte del lote o que el servicio lo guarde antes de responder.</string>
+    <string name="native_multiphase_delegated">Al confirmar, enviarás al servicio indicado tu certificado público y los datos o sus referencias. El servicio prepara los datos que firmarás con tu clave. Si el teléfono no puede interpretar esos datos, no puede comprobar que correspondan al documento que ves. Continúa solo si confías en el servicio. Puede que solo se firme parte del lote o que el servicio lo guarde antes de responder.</string>
     <string name="native_multiphase_cosign">Añadir firma al documento</string>
     <string name="native_multiphase_countersign">Añadir mi firma para confirmar firmas anteriores mediante el servicio</string>
     <string name="native_multiphase_batch">Firma por lotes</string>

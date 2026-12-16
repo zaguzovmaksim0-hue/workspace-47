@@ -40,7 +40,7 @@
     <string name="dv_select">Tria fitxers (màx. %1$d)</string>
     <string name="dv_limit">Menys de %1$d bytes</string>
     <string name="dv_unavailable">No s’ha pogut completar. Revisa les dades, el format i la mida.</string>
-    <string name="dv_sign_scope">La teva signatura (format PAdES) s’afegirà a una còpia del PDF. No s’envia res a cap portal.</string>
+    <string name="dv_sign_scope">La teva signatura s’afegirà a una còpia del PDF. No s’envia res a cap portal.</string>
     <string name="dv_pick_pdf">Tria un PDF</string>
     <string name="dv_shared">Aquest PDF ve d’una altra aplicació. Si el reconeixes, obre’l per revisar-lo abans de signar.</string>
     <string name="dv_review">Revisa sense signar</string>
