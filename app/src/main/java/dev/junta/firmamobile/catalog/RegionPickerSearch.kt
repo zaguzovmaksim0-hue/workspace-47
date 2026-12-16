@@ -50,7 +50,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
-import dev.junta.firmamobile.ui.theme.JuntaPaper
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.cobrePress
 import java.text.Normalizer
 import java.util.Locale
 
@@ -249,7 +250,7 @@ private fun RegionPickerSearchField(query: String, onQueryChange: (String) -> Un
     val focusManager = LocalFocusManager.current
     val label = stringResource(R.string.wave18_region_picker_search)
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(20.dp)
     var focused by remember { mutableStateOf(false) }
     BasicTextField(
         value = query,
@@ -266,8 +267,8 @@ private fun RegionPickerSearchField(query: String, onQueryChange: (String) -> Un
         decorationBox = { inner ->
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .background(JuntaPaper, shape)
-                    .border(if (focused) 2.dp else 1.dp, if (focused) colors.primary else colors.outline, shape)
+                    .background(Firma.surface, shape)
+                    .border(if (focused) 2.dp else 1.dp, if (focused) Firma.accentText else Firma.border, shape)
                     .padding(start = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -286,7 +287,7 @@ private fun RegionPickerSearchField(query: String, onQueryChange: (String) -> Un
                 if (query.isNotEmpty()) {
                     IconButton(
                         onClick = { onQueryChange("") },
-                        modifier = Modifier.size(48.dp).testTag("region-picker-search-clear"),
+                        modifier = Modifier.size(48.dp).cobrePress().testTag("region-picker-search-clear"),
                     ) {
                         Icon(
                             painterResource(R.drawable.ic_ui_close),

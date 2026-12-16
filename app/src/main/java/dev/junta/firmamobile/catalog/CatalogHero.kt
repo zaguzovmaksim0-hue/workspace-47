@@ -23,11 +23,17 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.shell.LocalShellSlots
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
+import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+import dev.junta.firmamobile.ui.theme.cobrePress
 
-private const val DOCKED_TITLE_WEIGHT = 1.25f
+private const val DOCKED_TITLE_WEIGHT = 1.45f
 
 /** Keep both columns readable; at large type the region pill flows below the title. */
 @Composable
@@ -46,7 +52,7 @@ internal fun CatalogHero(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!docked) {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = onBack, modifier = Modifier.size(48.dp).cobrePress()) {
                     Icon(
                         painter = painterResource(R.drawable.ic_ui_arrow_back),
                         contentDescription = stringResource(R.string.catalog_back_to_certificate),
@@ -61,11 +67,15 @@ internal fun CatalogHero(
                     modifier = Modifier.fillMaxWidth().testTag("catalog-title").semantics { heading() },
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (docked) 22.sp else 20.sp,
+                    lineHeight = 26.sp,
+                    letterSpacing = (-0.75).sp,
                 )
                 serviceCount?.let {
                     Text(
                         text = pluralStringResource(R.plurals.catalog_section_service_count, it, it),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = JuntaMutedInk,
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     )
                 }
@@ -80,25 +90,28 @@ internal fun CatalogHero(
 private fun CatalogRegionPill(name: String, onClick: () -> Unit, modifier: Modifier) {
     Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp).testTag("catalog-region-selector"),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.heightIn(min = 48.dp).cobrePress().testTag("catalog-region-selector"),
+        shape = RoundedCornerShape(18.dp),
+        color = Firma.surface,
+        contentColor = JuntaInk,
+        border = BorderStroke(1.dp, Firma.border),
+        shadowElevation = 1.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_ui_location), null, Modifier.size(18.dp))
-            Column {
-                Text(name, style = MaterialTheme.typography.labelLarge)
+            Icon(painterResource(R.drawable.ic_ui_location), null, Modifier.size(18.dp), tint = Firma.accentText)
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.labelLarge, fontSize = 14.sp)
                 Text(
                     stringResource(R.string.catalog_region_change),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = Firma.accentText,
                 )
             }
+            Icon(painterResource(R.drawable.ic_ui_expand_more), null, Modifier.size(16.dp))
         }
     }
 }

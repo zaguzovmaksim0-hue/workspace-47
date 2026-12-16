@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import dev.junta.firmamobile.R
 import dev.junta.firmamobile.catalog.CatalogDiscoveryEngine
 import dev.junta.firmamobile.catalog.PortalCatalogQuery
 import dev.junta.firmamobile.catalog.PortalCatalogRepository
@@ -46,6 +48,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
+
+private const val POSTER_NIGHT_INK = 0xFFFFEFD3
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "es-rES-w412dp-h3200dp-port-mdpi", sdk = [35])
@@ -71,6 +75,47 @@ class CatalogPhonePolishTest {
         rule.onNodeWithTag(rows[2]).assertDoesNotExist()
     }
 
+    @Test fun posterBelowTabsOpensGuidesAndSearchKeepsOneCompactEntry() {
+        render()
+        gap("catalog-segments", "catalog-guided-scenarios", 10)
+        val guides = rule.onNodeWithTag("catalog-guided-scenarios")
+        guides.assertHeightIsAtLeast(169.dp).assertTextContains("Trámites paso a paso")
+            .assertTextContains("Ver guías").performClick()
+        rule.onNodeWithTag("scenario-open").assertDoesNotExist()
+        rule.onNodeWithTag("scenario-tgss-vida-laboral").performClick()
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val first = app.getString(R.string.v15_portal_step, 1, app.getString(R.string.v15_guide_work_1))
+        rule.onNodeWithText(first).assertIsDisplayed()
+        rule.onNodeWithText("portal.seg-social.gob.es").assertIsDisplayed()
+        rule.onNodeWithTag("scenario-open").assertIsDisplayed()
+        rule.onNodeWithText("Cerrar").performClick()
+        rule.onNodeWithTag("public-web-address").performTextReplacement("vida")
+        guides.assertHeightIsAtLeast(48.dp).assertTextContains("Trámites paso a paso")
+        rule.onNodeWithText("Ver guías").assertDoesNotExist()
+        rule.onNodeWithTag("catalog-open-tgss-importass").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "es-rES-w320dp-h3200dp-port-night-mdpi", sdk = [35])
+    fun nightPosterKeepsBothLabelsReadableAtDoubleScale() {
+        width.value = 320
+        scale.value = 2f
+        render()
+        val title = "Trámites paso a paso"
+        val copy = rule.onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        val measure = copy.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!
+        rule.runOnIdle { assertTrue(measure(layouts)) }
+        val layout = layouts.single()
+        assertEquals(Color(POSTER_NIGHT_INK), layout.layoutInput.style.color)
+        assertFalse(layout.hasVisualOverflow)
+        assertEquals(title.length, layout.getLineEnd(layout.lineCount - 1))
+        val button = rule.onNodeWithText("Ver guías", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue(button.getUnclippedBoundsInRoot().top >= copy.getUnclippedBoundsInRoot().bottom + 16.dp)
+        rule.onNodeWithTag("catalog-guided-scenarios").performClick()
+        rule.onNodeWithTag("scenario-tgss-vida-laboral").assertExists()
+    }
+
     @Test fun focusedVidaOffersEditsAndExplainsTheSamePortalWithoutNavigating() {
         render()
         rule.onNodeWithContentDescription("Volver al certificado").assertDoesNotExist()
@@ -88,6 +133,8 @@ class CatalogPhonePolishTest {
         field.performClick().performTextReplacement("https://portal.example/vida")
         rule.onNodeWithTag("catalog-suggestions").assertDoesNotExist()
         rule.onNodeWithTag("public-web-open-confirm").assertIsDisplayed()
+        rule.onNodeWithText("Ver guías").assertDoesNotExist()
+        rule.onNodeWithTag("catalog-guided-scenarios").assertTextContains("Trámites paso a paso")
     }
 
     @Test fun groupBoundsStaySeparateWithAndWithoutSuggestionsAtPhoneScales() {
@@ -120,7 +167,16 @@ class CatalogPhonePolishTest {
     }
 
     private fun checkGroups(previous: String) {
-        gap(previous, "catalog-toggle-filters", 10)
+        if (width.value == 412 && scale.value == 1f) {
+            val field = bounds("public-web-address")
+            val toggle = bounds("catalog-toggle-filters")
+            assertTrue(toggle.left - field.right >= 10.dp)
+            assertEquals(field.top, toggle.top)
+            assertTrue(toggle.width >= 48.dp && toggle.height >= 48.dp)
+            gap("catalog-toggle-filters", "catalog-guided-scenarios", 10)
+        } else {
+            gap(previous, "catalog-toggle-filters", 10)
+        }
         gap(previous, "catalog-guided-scenarios", 10)
         gap("catalog-guided-scenarios", "catalog-topic-taxes", 10)
         for (topic in CatalogTopic.entries) gap("catalog-topic-" + topic.key, "catalog-scope-row", 10)

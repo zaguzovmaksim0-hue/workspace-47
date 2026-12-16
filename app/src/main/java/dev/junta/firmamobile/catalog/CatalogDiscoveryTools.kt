@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.catalog
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,22 +19,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.catalog.search.CatalogSuggestions
 import dev.junta.firmamobile.ui.effectiveHomeLocale
+import dev.junta.firmamobile.ui.shell.LocalReduceMotion
 import dev.junta.firmamobile.ui.theme.Firma
-import dev.junta.firmamobile.ui.theme.JuntaInk
+import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaper
+import dev.junta.firmamobile.ui.theme.cobrePress
 
 private const val FOUR_CHOICES = 4
 private const val TWO_CHOICES = 2
@@ -56,23 +64,17 @@ internal fun CatalogSegments(state: CatalogFilterPresentation, onSelect: (Portal
         CatalogChoice(verified, R.string.v15_portal_verified, "VERIFIED", state.onVerified),
     )
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Surface(
-            Modifier.fillMaxWidth().testTag("catalog-segments"),
-            shape = RoundedCornerShape(20.dp),
-            color = Firma.stepper,
-        ) {
-            BoxWithConstraints(Modifier.padding(4.dp)) {
-                val scale = LocalDensity.current.fontScale
-                val count = when {
-                    maxWidth >= 352.dp * scale -> FOUR_CHOICES
-                    maxWidth >= 196.dp * scale -> TWO_CHOICES
-                    else -> 1
-                }
-                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    choices.chunked(count).forEach { line ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            line.forEach { Segment(it, Modifier.weight(1f)) }
-                        }
+        BoxWithConstraints(Modifier.fillMaxWidth().testTag("catalog-segments").padding(4.dp)) {
+            val scale = LocalDensity.current.fontScale
+            val count = when {
+                maxWidth >= 336.dp * scale -> FOUR_CHOICES
+                maxWidth >= 196.dp * scale -> TWO_CHOICES
+                else -> 1
+            }
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                choices.chunked(count).forEach { line ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        line.forEach { Segment(it, Modifier.weight(1f)) }
                     }
                 }
             }
@@ -89,20 +91,34 @@ internal fun CatalogSegments(state: CatalogFilterPresentation, onSelect: (Portal
 
 @Composable
 private fun Segment(choice: CatalogChoice, modifier: Modifier) {
+    val line = Firma.border
+    val accent = Firma.accentText
+    val target = if (choice.active) 1f else 0f
+    val progress = if (LocalReduceMotion.current) null else animateFloatAsState(target, label = "catalog-tab")
     Surface(
         selected = choice.active,
         onClick = choice.click,
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier.heightIn(min = 48.dp).testTag("catalog-filter-" + choice.tag),
-        color = if (choice.active) Firma.keyOrange else Firma.stepper,
-        contentColor = if (choice.active) Firma.keyOrangeInk else JuntaInk,
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.heightIn(min = 48.dp).cobrePress().testTag("catalog-filter-" + choice.tag).drawBehind {
+            val y = size.height - 2.dp.toPx()
+            drawLine(line, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            val half = (center.x - 6.dp.toPx()) * (progress?.value ?: target)
+            if (half > 0f) {
+                drawLine(accent, Offset(center.x - half, y), Offset(center.x + half, y), 3.dp.toPx(), StrokeCap.Round)
+            }
+        },
+        color = Color.Transparent,
+        contentColor = if (choice.active) accent else JuntaMutedInk,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
             Text(
                 stringResource(choice.label),
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelLarge,
+                fontSize = 14.sp,
+                letterSpacing = (-0.3).sp,
+                fontWeight = if (choice.active) FontWeight.Bold else FontWeight.Medium,
             )
         }
     }
@@ -124,9 +140,9 @@ internal fun CatalogSuggestionRail(
         labels.forEachIndexed { position, label ->
             Surface(
                 onClick = { select(label) },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("catalog-suggestion-$position"),
+                modifier = Modifier.heightIn(min = 48.dp).cobrePress().testTag("catalog-suggestion-$position"),
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = Firma.surface,
             ) {
                 Row(
                     Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -135,7 +151,7 @@ internal fun CatalogSuggestionRail(
                     Text(
                         label.replaceFirstChar { it.titlecase(locale) },
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = Firma.accentText,
                     )
                 }
             }

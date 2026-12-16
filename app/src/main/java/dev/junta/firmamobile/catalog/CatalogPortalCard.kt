@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,6 +60,7 @@ import dev.junta.firmamobile.ui.shell.LocalReduceMotion
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+import dev.junta.firmamobile.ui.theme.cobrePress
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -81,12 +83,7 @@ internal fun CatalogPortalCard(
     modifier: Modifier = Modifier,
     reason: CatalogMatchReason? = null,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(top = 8.dp),
-        color = Firma.surface,
-        border = BorderStroke(1.dp, Firma.border),
-        shape = RoundedCornerShape(18.dp),
-    ) {
+    Column(modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().testTag("catalog-card-${portal.portalId.value}"),
             verticalAlignment = Alignment.Top,
@@ -101,10 +98,11 @@ internal fun CatalogPortalCard(
                 displayName = portal.displayName,
                 isFavorite = isFavorite,
                 onToggle = { onToggleFavorite(portal) },
-                modifier = Modifier.padding(top = 2.dp, end = 4.dp),
+                modifier = Modifier.padding(top = 10.dp),
                 tag = "catalog-favorite-${portal.portalId.value}",
             )
         }
+        HorizontalDivider(color = Firma.border)
     }
 }
 
@@ -121,6 +119,8 @@ private fun CatalogPortalOpenSurface(
     Row(
         modifier = modifier
             .heightIn(min = 72.dp)
+            .cobrePress()
+            .clip(RoundedCornerShape(16.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = androidx.compose.material3.ripple(),
@@ -130,14 +130,37 @@ private fun CatalogPortalOpenSurface(
                 onClick = onOpen,
             )
             .testTag("catalog-open-${portal.portalId.value}")
-            .padding(start = 14.dp, top = 14.dp, end = 2.dp, bottom = 14.dp),
+            .padding(top = 12.dp, end = 3.dp, bottom = 12.dp),
     ) {
+        if (!catalogUsesWrappedLayout()) InstitutionMark(portal.governmentLevel)
         if (verified && portal.lastVerifiedOn == null) {
             FirmaLed(state = FirmaLedState.ON, modifier = Modifier.padding(top = 7.dp), animate = false)
             Spacer(modifier = Modifier.width(10.dp))
         }
         CatalogPortalTexts(portal, ink, reason, modifier = Modifier.weight(1f))
     }
+}
+
+/** Decorative only: the actual authority and destination are always printed beside it. */
+@Composable
+private fun InstitutionMark(level: PortalGovernmentLevel) {
+    val (icon, tint) = when (level) {
+        PortalGovernmentLevel.STATE -> R.drawable.ic_ui_globe to Firma.accentText
+        PortalGovernmentLevel.AUTONOMOUS_COMMUNITY -> R.drawable.ic_ui_location to Firma.statusText
+        PortalGovernmentLevel.LOCAL_ADMINISTRATION -> R.drawable.ic_ui_location to Firma.accentText
+        PortalGovernmentLevel.UNIVERSITY -> R.drawable.ic_ui_document to Firma.statusText
+        PortalGovernmentLevel.PUBLIC_INSTITUTION -> R.drawable.ic_ui_document to Firma.accentText
+    }
+    Surface(
+        modifier = Modifier.size(46.dp),
+        color = Firma.surface,
+        border = BorderStroke(1.dp, Firma.border),
+        shadowElevation = 1.dp,
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Icon(painterResource(icon), null, Modifier.padding(12.dp), tint = tint)
+    }
+    Spacer(Modifier.width(12.dp))
 }
 
 /** Authority, match and host must remain legible at 200% without ellipsizing the address. */
@@ -154,16 +177,19 @@ private fun CatalogPortalTexts(
             text = portal.displayName,
             color = ink,
             style = MaterialTheme.typography.titleMedium,
-            fontSize = 15.sp,
+            fontSize = 16.sp,
             lineHeight = 20.sp,
+            letterSpacing = (-0.3).sp,
+            modifier = Modifier.fillMaxWidth(),
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = portal.organizationLine(),
             color = JuntaMutedInk,
             style = MaterialTheme.typography.bodyMedium,
-            fontSize = 13.5.sp,
-            lineHeight = 18.sp,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            modifier = Modifier.fillMaxWidth(),
         )
         if (reason != null) {
             Text(
@@ -211,7 +237,7 @@ private fun CatalogCapabilityBadges(portal: PortalCatalogItem) {
                 text = stringResource(label),
                 style = MaterialTheme.typography.labelSmall,
                 color = Firma.secondary,
-                modifier = Modifier.background(Firma.elevated, MaterialTheme.shapes.small)
+                modifier = Modifier.background(Firma.elevated, CircleShape)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
@@ -247,6 +273,7 @@ private fun CatalogFavoriteStar(
         modifier = modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .testTag(tag)
+            .cobrePress()
             .clip(CircleShape)
             .clickable(
                 role = Role.Button,
@@ -289,15 +316,20 @@ private fun CatalogFavoriteStarFace(isFavorite: Boolean, quiet: Boolean) {
             },
         )
     }
-    Icon(
-        painter = painterResource(if (isFavorite) R.drawable.ic_ui_star else R.drawable.ic_ui_star_outline),
-        contentDescription = null,
-        tint = if (isFavorite) Firma.accentText else JuntaMutedInk,
-        modifier = Modifier.size(22.dp).graphicsLayer {
-            scaleX = pop.value
-            scaleY = pop.value
-        },
-    )
+    Box(Modifier.size(26.dp).graphicsLayer {
+        scaleX = pop.value
+        scaleY = pop.value
+    }) {
+        if (isFavorite) {
+            Icon(painterResource(R.drawable.ic_ui_star), null, Modifier.matchParentSize(), tint = Firma.keyOrange)
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_ui_star_outline),
+            contentDescription = null,
+            tint = if (isFavorite) Firma.accentText else JuntaMutedInk,
+            modifier = Modifier.matchParentSize(),
+        )
+    }
 }
 
 /** Only an end-to-end verification earns the date line; the catalog notice explains what it means. */
