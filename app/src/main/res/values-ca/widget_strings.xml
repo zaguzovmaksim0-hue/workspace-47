@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_firma_status_label">Vigència del certificat</string>
-    <string name="widget_firma_status_description">Consulta la vigència i accedeix a la signatura de PDF o als portals.</string>
+    <string name="widget_firma_status_label">Dates del certificat</string>
+    <string name="widget_firma_status_description">Consulta quan caduca el certificat, signa un PDF o obre un portal.</string>
     <string name="widget_firma_action_sign_pdf">Signa PDF</string>
     <string name="widget_firma_action_open_catalog">Portals</string>
-    <string name="widget_firma_in_date">En termini</string>
+    <string name="widget_firma_in_date">No ha caducat</string>
     <string name="widget_firma_soon">Caduca aviat</string>
     <string name="widget_firma_expired">Caducat</string>
     <string name="widget_firma_future">Encara no vàlid</string>

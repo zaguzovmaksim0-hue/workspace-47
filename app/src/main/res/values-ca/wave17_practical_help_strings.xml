@@ -7,8 +7,8 @@
     <string name="wave17_help_autofirma_title">AutoFirma i retorn a la seu</string>
     <string name="wave17_help_autofirma_body">Si la seu inicia una signatura amb AutoFirma, revisa la petició abans d’acceptar-la. Quan acabis, torna a la seu i comprova si el tràmit s’ha completat. Una signatura correcta no garanteix per si sola que la sol·licitud s’hagi registrat.</string>
     <string name="wave17_help_receipts_title">Trobar justificants desats</string>
-    <string name="wave17_help_receipts_body">Quan deses un PDF o justificant amb el selector de fitxers d’Android, en tries el nom i la ubicació. Busca’l en aquella carpeta amb l’aplicació Fitxers; pot ser a Baixades si vas triar aquella carpeta. Conserva el justificant de registre amb la data i el número d’entrada, si hi consten.</string>
+    <string name="wave17_help_receipts_body">Quan deses un PDF o justificant, Android et deixa triar el nom i la carpeta. Obre Fitxers i busca’l a la carpeta que vas triar, per exemple, Baixades. Conserva el justificant de registre amb la data i el número d’entrada, si hi consten.</string>
     <string name="wave17_help_offline_title">Verificació sense connexió</string>
-    <string name="wave17_help_offline_body">La comprovació local pot verificar la integritat d’una signatura compatible i mostrar informació del certificat. Sense connexió no confirma la revocació ni la confiança segons les llistes oficials vigents. Si necessites aquesta confirmació, consulta un servei oficial.</string>
-    <string name="wave17_help_disclaimer">Firma Mobile és una eina local, no un organisme públic. La compatibilitat i l’acceptació depenen de cada seu i tràmit.</string>
+    <string name="wave17_help_offline_body">Si la signatura és compatible, el mòbil pot comprovar si correspon al contingut signat i mostrar les dades del certificat. Per saber si s’ha revocat el certificat o si és de confiança segons les llistes oficials vigents, consulta un servei oficial. L’aplicació no ho comprova sense connexió.</string>
+    <string name="wave17_help_disclaimer">Firma Mobile és una aplicació que funciona al teu dispositiu, no un organisme públic. Que puguis fer-la servir i que acceptin la teva signatura depèn de la seu i del tràmit.</string>
 </resources>

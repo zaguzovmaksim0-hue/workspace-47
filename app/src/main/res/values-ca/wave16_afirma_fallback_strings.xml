@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave16_afirma_fallback_operation">El portal sol·licita una operació que aquesta aplicació no admet. No s’ha utilitzat el teu certificat; això no indica cap problema del certificat.</string>
-    <string name="wave16_afirma_fallback_format">El portal sol·licita un format de signatura o una variant de document que aquesta aplicació no pot processar. No s’ha utilitzat el teu certificat; això no indica cap problema del certificat.</string>
-    <string name="wave16_afirma_fallback_facturae">El portal sol·licita signar una factura electrònica en format Facturae, que aquesta aplicació encara no admet. No s’ha utilitzat el teu certificat; això no indica cap problema del certificat.</string>
-    <string name="wave16_afirma_fallback_certificate">El portal sol·licita una regla especial de selecció del certificat que aquesta aplicació no admet. No s’ha utilitzat el teu certificat; això no indica cap problema del certificat.</string>
-    <string name="wave16_afirma_fallback_parameters">El portal sol·licita paràmetres especials de signatura o de comunicació que aquesta aplicació no admet. No s’ha utilitzat el teu certificat; això no indica cap problema del certificat.</string>
+    <string name="wave16_afirma_fallback_operation">L’aplicació no pot fer el que demana el portal. No s’ha fet servir el teu certificat. Això no vol dir que tingui cap problema.</string>
+    <string name="wave16_afirma_fallback_format">L’aplicació no admet el tipus de signatura o document que demana el portal. No s’ha fet servir el teu certificat. Això no vol dir que tingui cap problema.</string>
+    <string name="wave16_afirma_fallback_facturae">El portal demana que signis una factura electrònica en format Facturae. L’aplicació encara no admet aquest format. No s’ha fet servir el teu certificat. Això no vol dir que tingui cap problema.</string>
+    <string name="wave16_afirma_fallback_certificate">L’aplicació no pot triar el certificat com demana el portal. No s’ha fet servir el teu certificat. Això no vol dir que tingui cap problema.</string>
+    <string name="wave16_afirma_fallback_parameters">L’aplicació no pot signar o intercanviar dades com demana el portal. No s’ha fet servir el teu certificat. Això no vol dir que tingui cap problema.</string>
 </resources>

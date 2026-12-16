@@ -72,23 +72,23 @@ class PortalCatalogScreenTest {
 
     @Test
     @Config(qualifiers = "es")
-    fun `verified card displays Spanish verification date`() = assertVerificationDate("Verificado el ")
+    fun `verified card displays Spanish verification date`() = assertVerificationDate("Información del ")
 
     @Test
     @Config(qualifiers = "en")
-    fun `verified card displays English verification date`() = assertVerificationDate("Verified on ")
+    fun `verified card displays English verification date`() = assertVerificationDate("Information as of ")
 
     @Test
     @Config(qualifiers = "ca")
-    fun `verified card displays Catalan verification date`() = assertVerificationDate("Verificat el ")
+    fun `verified card displays Catalan verification date`() = assertVerificationDate("Informació del ")
 
     @Test
     @Config(qualifiers = "gl")
-    fun `verified card displays Galician verification date`() = assertVerificationDate("Verificado o ")
+    fun `verified card displays Galician verification date`() = assertVerificationDate("Información do ")
 
     @Test
     @Config(qualifiers = "eu")
-    fun `verified card displays Basque verification date`() = assertVerificationDate("Egiaztatze-data: ")
+    fun `verified card displays Basque verification date`() = assertVerificationDate("Informazioaren data: ")
 
     @Test
     fun `elevated panel supports a custom test tag`() {

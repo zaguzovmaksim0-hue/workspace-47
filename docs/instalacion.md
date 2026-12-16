@@ -1,63 +1,47 @@
 # Instalación y primeros pasos
 
-## Antes de instalar
+Firma Mobile funciona en **Android 8.0 o posterior**. Es compatible con AutoFirma, pero es una aplicación independiente y no oficial. No pertenece a ninguna administración pública. Está en pruebas.
 
-Firma Mobile es un proyecto experimental e independiente, no la aplicación oficial AutoFirma. Utiliza únicamente un APK proporcionado por el mantenedor y comprobado para el commit correspondiente. No existe en este documento una promesa de disponibilidad en Google Play ni de una publicación binaria estable.
+## Instalar la aplicación
 
-Para actualizar una instalación existente, el paquete y la firma deben coincidir. No desinstales la aplicación ni borres sus datos si quieres conservar la configuración. Si Android rechaza la actualización por una firma diferente, detente y comprueba el origen del APK; no desactives las protecciones del sistema. Consulta [Firma del APK y actualizaciones](#firma-del-apk-y-actualizaciones).
+En la [versión pública 0.2.12](https://github.com/zaguzovmaksim0-hue/workspace-47/releases/tag/v0.2.12), **Firmar un archivo local** guarda la firma en un archivo aparte. Conserva ambos archivos. En **0.2.25** también puedes guardar una copia del PDF con la firma dentro. No instales una versión más antigua para actualizar la aplicación.
 
-## Uso básico
+1. Busca el archivo de instalación para Android (`.apk`) en las [versiones publicadas por el proyecto](https://github.com/zaguzovmaksim0-hue/workspace-47/releases). Si usas la versión que te facilitó directamente el desarrollador, pídele una actualización compatible.
+2. Comprueba el origen y la versión del archivo. Si no puedes verificarlo o Android te avisa de un riesgo, no lo instales. Nadie necesita tu certificado ni tu contraseña para darte la aplicación.
+3. Abre el archivo en **Descargas** y pulsa **Instalar**. Si Android pide permiso para instalar desde esa aplicación, concédelo solo si confías en el archivo. Retira el permiso al terminar.
+4. Abre **Firma Mobile**. Para buscar un trámite sin certificado, pulsa **Explorar sedes sin desbloquear el certificado** en 0.2.12 o **Portales** en 0.2.25.
 
-1. Abre **Firma Mobile**. Puedes consultar el catálogo sin importar un certificado.
-2. Selecciona tu región desde el catálogo; puedes cambiarla más adelante. La detección por ubicación es opcional y requiere permiso. Si falla, elige la región manualmente.
-3. Cuando necesites identificarte o firmar, selecciona tu archivo `.p12` o `.pfx` e introduce su contraseña. La aplicación no emite certificados.
-4. Abre el servicio y revisa la operación antes de confirmarla. Una firma generada localmente no demuestra por sí sola que el portal haya aceptado un trámite.
-5. Para finalizar el desbloqueo antes de que expire, utiliza la opción de bloqueo del menú del certificado. El próximo uso requerirá de nuevo la contraseña.
+## Usar tu certificado en 0.2.25
 
-Bloquear el certificado no elimina el archivo, no lo revoca ante su emisor y no garantiza cerrar las sesiones del servidor. Usa el cierre de sesión del propio portal cuando corresponda.
+En **Inicio**, elige tu archivo `.p12` o `.pfx`, escribe su contraseña y elige durante cuánto tiempo quedará desbloqueado: 15 minutos, una hora o 24 horas. Si no tienes un certificado, solicítalo a una entidad emisora. Firma Mobile no lo expide.
 
-## Elegir el modo de navegación
+- **Para hacer un trámite**, abre **Portales**, busca el servicio y comprueba la dirección de la sede. Puedes elegir tu región sin dar permiso de ubicación. Confirma solo las solicitudes que esperabas.
+- **Para firmar un PDF**, abre **Documentos** y pulsa **Firmar PDF**. Revisa el documento, confirma y guarda la copia firmada. No se envía a ninguna sede por el hecho de firmarla.
 
-Una pulsación normal en el catálogo utiliza el perfil específico del portal cuando está activo y validado para la compilación instalada. Si no existe un perfil disponible, la sede se abre en modo universal. Una dirección introducida manualmente siempre abre una sesión universal, incluso si coincide con una sede conocida.
+Si una página intenta abrir otra ventana sin que lo hayas pedido, puedes cancelarlo. La petición caduca a los 15 segundos y se cancela si cambias de página o sales de la aplicación. La nueva ventana no recibe los permisos de la anterior. Abrirla no autoriza el uso de tu certificado.
 
-Para usar el modo universal de forma explícita en una sede con perfil, mantén pulsada su tarjeta y selecciona **Abrir en modo universal (sin perfil)**. Cada apertura crea una sesión con un modo fijo: seguir enlaces o recibir un error no cambia ese modo ni concede permisos de otro perfil. El modo universal solicita por separado la autorización que necesite para utilizar el certificado.
+Si presentas una solicitud, **guarda el justificante que te dé la sede**. Si la conexión se corta, comprueba si la solicitud figura como presentada antes de volver a enviarla.
 
-Las ventanas solicitadas sin una pulsación directa requieren una confirmación nativa antes de abrirse. La solicitud caduca a los 15 segundos y se cancela si cambias de página o pasas la aplicación a segundo plano. La nueva ventana usa el modo universal; abrirla no autoriza el uso del certificado ni copia los permisos del perfil de la página anterior.
-
-## Variantes y actualizaciones
-
-La versión y el código de compilación del canal diario se consultan en [version.properties](../version.properties) del commit elegido. `optimized` es una denominación interna de compilación; incluye perfiles experimentales, utiliza transporte directo y no habilita los controles de depuración. El paquete permanece `dev.junta.firmamobile`.
-
-El APK para este canal se obtiene con **Actions → Signed daily APK → Run workflow → main**, tras superar CI y seguridad en ese commit y el CI completo de main con ambos emuladores en las últimas 48 horas. El artefacto `firmamobile-daily-<commit>` contiene `firmamobile-daily.apk`, su suma SHA-256 (`SHA256SUMS`), el commit (`COMMIT.txt`) y el informe público del certificado (`daily-certificate.txt`); GitHub lo conserva 14 días. El mantenedor puede conservar la compilación aprobada en [Releases](https://github.com/zaguzovmaksim0-hue/workspace-47/releases), como borrador privado `daily-<SHA completo>` con los cuatro archivos. El [procedimiento de archivo y verificación](daily-apk-signing.md#keeping-an-approved-daily-build) conserva la firma y el APK exactos. La firma permanente se verifica contra `config/signing/daily-cert-sha256.txt`. Los APK `optimized` de CI sin este paso siguen siendo artefactos de prueba con firma debug, no actualizaciones de este canal.
-
-Una compilación de desarrollo no debe confundirse con una distribución pública `release`, que exige su propia configuración de firma y revisión de obligaciones de terceros. Consulta [la política de seguridad](../SECURITY.md) y [la configuración de firma](release-signing.md).
+Al terminar, cierra la sesión en la sede y bloquea el certificado en la aplicación. Bloquearlo no cierra la sesión de la web, no borra el archivo ni anula el certificado.
 
 ## Firma del APK y actualizaciones
 
-Todos los APK del canal diario se firman con la misma clave persistente:
-
-- certificado: `CN=Firma Mobile Daily APK`;
-- SHA-256: `f1bcad77c90bab402ac9671b0ac6c034cc1d916d4561f65e480740021e5d6971`;
-- SHA-1: `3ebac06c7bf4a5f1cadccb205335f1f0ee830e0b`.
-
-Antes de instalar, comprueba la suma y la huella con `apksigner` (incluido en el Android SDK; en Termux, `pkg install apksigner`):
-
-```bash
-sha256sum -c SHA256SUMS
-apksigner verify --print-certs firmamobile-daily.apk | grep 'SHA-256'
-```
-
-Todas las líneas `SHA-256 digest` deben mostrar exactamente la huella anterior. Si no coincide, no instales el APK.
+Para conservar tus datos, instala la actualización sobre la aplicación que ya tienes. Android comprueba que las dos versiones estén firmadas con la misma clave. Esta firma identifica a quien distribuye la aplicación y no tiene relación con tu certificado personal.
 
 ### «El paquete entra en conflicto con un paquete existente»
 
-Si Android muestra ese aviso (o uno similar), o `adb`/`pm` devuelven `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, la aplicación instalada está firmada con otra clave: por ejemplo, la antigua clave local `CN=Firma Mobile, OU=Release` (SHA-256 `b5d187690ee2a17d8c0812ac24139ee480280f780118ce2aefb6121ff05550dd`) o una clave de depuración. Android no permite actualizarla y la aplicación no admite copias de seguridad del sistema, así que sus datos no pueden trasladarse. Migración, una sola vez:
+**No desinstales la aplicación ni borres sus datos.** Puede que la nueva versión esté firmada con otra clave. Pide una actualización compatible. No desactives las protecciones de Android.
 
-1. Guarda fuera de la aplicación el archivo `.p12`/`.pfx` de tu certificado y su contraseña.
-2. Descarga el APK diario y comprueba su suma y su huella.
-3. Desinstala Firma Mobile (Ajustes → Aplicaciones → Firma Mobile → Desinstalar). Se borran los certificados importados, las referencias guardadas, la región y el resto de datos locales.
-4. Instala `firmamobile-daily.apk`, ábrelo e importa de nuevo el certificado.
+Si necesitas cambiar a una versión con otra firma, confirma primero el origen del archivo. Guarda fuera de la aplicación tu certificado original, su contraseña por separado y los documentos que quieras conservar. **Al desinstalar se pierden los datos y las claves guardadas en la aplicación.** Si no puedes recuperar tu certificado, detente. Tras reinstalar tendrás que añadirlo de nuevo.
 
-A partir de ahí, cada APK diario más reciente se instala como actualización normal, sin perder datos. Android sigue rechazando un APK con un `versionCode` inferior al instalado.
+[Volver al inicio](../README.md) · [Privacidad](privacidad.md) · [Seguridad](../SECURITY.md)
 
-La clave privada no está en el repositorio ni en los artefactos. Dónde se guarda, cómo restaurarla en GitHub y cómo rotarla se explica en [la referencia de firma del APK](daily-apk-signing.md) (en inglés).
+<details>
+<summary>Comprobación técnica del archivo</summary>
+
+- **Versión pública 0.2.12**: compara la suma SHA-256 del APK y la huella del certificado de firma con los campos `apk_sha256` y `signer_sha256` de [VERIFICATION.json](https://github.com/zaguzovmaksim0-hue/workspace-47/releases/tag/v0.2.12). La huella corresponde a la [clave de publicación](release-signing.md#legacy-release-key).
+- **APK diario**: sigue la [guía de verificación del APK diario](daily-apk-signing.md#verifying-an-apk). Usa otra clave y no sirve para actualizar la versión pública 0.2.12.
+
+Si la firma o la suma no coinciden con las de tu versión, no instales el archivo.
+
+</details>

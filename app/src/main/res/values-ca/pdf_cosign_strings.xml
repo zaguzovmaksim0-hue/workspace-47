@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="native_afirma_pdf_cosign">Afegeix una signatura al PDF ja signat</string>
-    <string name="native_afirma_pdf_prior_signatures">Les signatures prèvies compatibles es comprovaran abans d’afegir-ne la nova. Comprovar-ne la integritat no acredita la identitat ni la confiança dels seus certificats. No se substitueix cap signatura.</string>
+    <string name="native_afirma_pdf_prior_signatures">Abans d’afegir la teva signatura, l’aplicació comprovarà les signatures anteriors compatibles sense substituir-ne cap. Això no confirma qui ha signat ni si els certificats són de confiança.</string>
     <string name="native_afirma_pdf_visible_page">Signatura visible a la pàgina %1$d del PDF.</string>
-    <string name="native_afirma_pdf_visible_position">Segell blanc amb text negre: coordenades en punts de la pàgina girada (esquerra, baix, dreta, dalt): %1$s. Pot tapar contingut del PDF.</string>
+    <string name="native_afirma_pdf_visible_position">El segell blanc amb text negre pot tapar part del PDF. Posició a la pàgina girada, en punts (esquerra, baix, dreta, dalt): %1$s.</string>
 </resources>

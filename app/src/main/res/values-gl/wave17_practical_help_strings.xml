@@ -7,8 +7,8 @@
     <string name="wave17_help_autofirma_title">AutoFirma e volta á sede</string>
     <string name="wave17_help_autofirma_body">Se a sede inicia unha sinatura con AutoFirma, revisa a petición antes de aceptala. Ao rematar, volve á sede e comproba se o trámite se completou. Unha sinatura correcta non garante por si soa que a solicitude se rexistrase.</string>
     <string name="wave17_help_receipts_title">Atopar xustificantes gardados</string>
-    <string name="wave17_help_receipts_body">Ao gardar un PDF ou xustificante co selector de ficheiros de Android, escolles o nome e a localización. Búscao nese cartafol coa aplicación Ficheiros; pode estar en Descargas se escolliches ese cartafol. Conserva o xustificante de rexistro coa data e o número de entrada, se os inclúe.</string>
+    <string name="wave17_help_receipts_body">Ao gardar un PDF ou xustificante, Android déixache escoller o nome e o cartafol. Abre Ficheiros e búscao no cartafol que escolliches, por exemplo, Descargas. Conserva o xustificante de rexistro coa data e o número de entrada, se os inclúe.</string>
     <string name="wave17_help_offline_title">Verificación sen conexión</string>
-    <string name="wave17_help_offline_body">A comprobación local pode verificar a integridade dunha sinatura compatible e mostrar información do certificado. Sen conexión non confirma a revogación nin a confianza segundo as listas oficiais vixentes. Se precisas esa confirmación, consulta un servizo oficial.</string>
-    <string name="wave17_help_disclaimer">Firma Mobile é unha ferramenta local, non un organismo público. A compatibilidade e a aceptación dependen de cada sede e trámite.</string>
+    <string name="wave17_help_offline_body">Se a sinatura é compatible, o móbil pode comprobar se coincide co contido asinado e mostrar os datos do certificado. Para saber se se revogou o certificado ou se é de confianza segundo as listas oficiais vixentes, consulta un servizo oficial. A aplicación non o comproba sen conexión.</string>
+    <string name="wave17_help_disclaimer">Firma Mobile é unha aplicación que funciona no teu dispositivo, non un organismo público. Que poidas usala e que acepten a túa sinatura depende da sede e do trámite.</string>
 </resources>

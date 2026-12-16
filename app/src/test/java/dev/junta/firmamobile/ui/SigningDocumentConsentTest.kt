@@ -73,7 +73,7 @@ class SigningDocumentConsentTest {
         rule.onNodeWithTag("signing-document-bytes")
             .assertTextEquals("Tamaño del documento recibido: ${PDF.size} bytes")
         rule.onNodeWithTag("signing-document-sha256")
-            .assertTextEquals("SHA-256 del documento recibido: $EXPECTED_PDF_SHA256")
+            .assertTextEquals("Huella digital (SHA-256) del documento recibido: $EXPECTED_PDF_SHA256")
         rule.onNodeWithTag("signing-document-unavailable").assertDoesNotExist()
         rule.onNodeWithText(PDF.decodeToString(), substring = true).assertDoesNotExist()
         rule.onNodeWithText("Firmar").assertIsNotEnabled()
@@ -120,7 +120,7 @@ class SigningDocumentConsentTest {
         rule.mainClock.autoAdvance = true
         rule.onNodeWithTag("signing-technical-details-toggle").performScrollTo().performClick()
         rule.onNodeWithTag("signing-document-sha256")
-            .assertTextEquals("SHA-256 del documento recibido: $EXPECTED_PDF_SHA256")
+            .assertTextEquals("Huella digital (SHA-256) del documento recibido: $EXPECTED_PDF_SHA256")
         rule.onNodeWithTag("signing-technical-details").assertExists()
         rule.mainClock.autoAdvance = false
         rule.runOnIdle {
@@ -184,7 +184,7 @@ class SigningDocumentConsentTest {
             .assertIsDisplayed().assertTextEquals("Documento 1 · ID: second-id")
         rule.onNodeWithTag("signing-batch-document-1").performScrollTo()
             .assertIsDisplayed().assertTextEquals("Documento 2 · ID: first-id")
-        rule.onNodeWithText("Identificadores facilitados por el sitio; no son una vista previa del contenido de los documentos.")
+        rule.onNodeWithText("Aquí solo ves los identificadores que envía el sitio, no el contenido de los documentos.")
             .performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("signing-document-bytes").assertDoesNotExist()
         rule.onNodeWithTag("signing-document-sha256").assertDoesNotExist()

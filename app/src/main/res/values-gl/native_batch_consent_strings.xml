@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_batch_evidence_notice">O tamaño e a pegada calcúlanse só sobre o contido local dispoñible; non verifican o nome nin a aceptación do trámite.</string>
-    <string name="native_batch_evidence_unavailable">Tamaño e SHA-256 do documento non dispoñibles antes de asinar.</string>
-    <string name="native_batch_document_bytes">Datos locais do documento: %1$d bytes</string>
-    <string name="native_batch_document_sha256">SHA-256 calculado localmente: %1$s</string>
-    <string name="native_batch_descriptor_size">Descritor do lote: %1$d bytes</string>
-    <string name="native_batch_descriptor_digest">SHA-256 do descritor do lote (non dos documentos): %1$s</string>
+    <string name="native_batch_evidence_notice">Só se mide o contido dispoñible neste dispositivo. O tamaño e a pegada dixital non confirman o nome do ficheiro nin que se aceptase o trámite.</string>
+    <string name="native_batch_evidence_unavailable">Antes de asinar non se poden amosar o tamaño nin a pegada dixital (SHA-256) do documento.</string>
+    <string name="native_batch_document_bytes">Datos do documento neste dispositivo: %1$d bytes</string>
+    <string name="native_batch_document_sha256">Pegada dixital (SHA-256) calculada neste dispositivo: %1$s</string>
+    <string name="native_batch_descriptor_size">Tamaño da descrición do lote: %1$d bytes</string>
+    <string name="native_batch_descriptor_digest">Pegada dixital (SHA-256) da descrición do lote, non dos documentos: %1$s</string>
 </resources>

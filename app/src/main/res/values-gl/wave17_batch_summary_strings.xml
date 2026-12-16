@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="wave17_batch_summary_title">Resumo das sinaturas</string>
-    <string name="wave17_batch_summary_completed">Sinaturas rematadas segundo o resultado: %1$d</string>
+    <string name="wave17_batch_summary_completed">Sinaturas marcadas como completadas: %1$d</string>
     <string name="wave17_batch_summary_attention">Requiren atención: %1$d</string>
     <string name="wave17_batch_summary_unknown">Resultado descoñecido: %1$d</string>
-    <string name="wave17_batch_summary_caveat">Estes estados non confirman por si sós o gardado, a entrega nin a aceptación administrativa.</string>
-    <string name="wave17_batch_status_ok">Sinatura rematada segundo o código recibido; gardado non confirmado.</string>
-    <string name="wave17_batch_status_unknown">Resultado descoñecido; consulta os detalles recibidos.</string>
+    <string name="wave17_batch_summary_caveat">Estes resultados non abondan para saber se se gardaron ou entregaron os documentos nin se a Administración os aceptou.</string>
+    <string name="wave17_batch_status_ok">A sinatura figura como completada. Non se sabe se se gardou.</string>
+    <string name="wave17_batch_status_unknown">Non se coñece o resultado. Consulta os detalles.</string>
 </resources>

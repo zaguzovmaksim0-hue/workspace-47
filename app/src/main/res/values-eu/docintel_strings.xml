@@ -2,7 +2,7 @@
 <resources>
     <string name="docintel_entry">Ulertu PDF hau</string>
     <string name="docintel_title">Zer dio dokumentuak</string>
-    <string name="docintel_privacy">Baliteke fitxategia aldatu izana. Gailuko irakurketa honek ez du sinadura egiaztatzen, ezta jakinarazpena jaso izana frogatzen ere.</string>
+    <string name="docintel_privacy">Baliteke fitxategia aldatu izana. Gailu honetan irakurtzeak ez du sinadura egiaztatzen, ezta jakinarazpena jaso duzunik frogatzen ere.</string>
     <string name="docintel_reading">PDFa irakurtzen…</string>
     <string name="docintel_no_text">Ez dut testu irakurgarririk aurkitu. Baliteke eskaneatutako irudia izatea.</string>
     <string name="docintel_encrypted">PDFa babestuta dago. Ez sartu pasahitza hemen.</string>
@@ -32,7 +32,7 @@
     <string name="docintel_authority">Organo arduradunaren udalerria</string>
     <string name="docintel_registry_basis">Andaluziako egutegia aplikatzen da, tokiko jaiegunik gabe.</string>
     <string name="docintel_counter_basis">Bi udalerrietako tokiko jaiegunak sartzen dira.</string>
-    <string name="docintel_estimate_blocked">Ezin dut baieztatu zer arau edo data aplikatzen diren. Begiratu jakinarazpena.</string>
+    <string name="docintel_estimate_blocked">Ezin izan da baieztatu zer arau edo data aplikatzen diren. Begiratu jakinarazpena.</string>
     <string name="docintel_save_ics">Gorde abisua (.ics)</string>
     <string name="docintel_ics_note">Gutxi gorabeherako data eta izenburu orokorra soilik gordetzen dira. Fitxategia ez da egutegira gehitzen.</string>
     <string name="docintel_saved">Abisua gorde da</string>

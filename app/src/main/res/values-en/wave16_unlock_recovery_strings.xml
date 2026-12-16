@@ -2,7 +2,7 @@
 <resources>
     <string name="wave16_reminder_loading">Loading reminders…</string>
     <string name="wave16_unlock_temporarily_unavailable">Device unlock is temporarily unavailable. Wait a moment or use the certificate password.</string>
-    <string name="wave16_unlock_expired_or_missing">The saved unlock has expired or is unavailable. Use the certificate password.</string>
-    <string name="wave16_unlock_reauthentication_required">Enter the certificate password again to save a new unlock.</string>
-    <string name="wave16_unlock_generic_failure">The saved unlock could not be restored. Try again or use the certificate password.</string>
+    <string name="wave16_unlock_expired_or_missing">The time limit has passed or your phone can no longer unlock the certificate. Use the certificate password.</string>
+    <string name="wave16_unlock_reauthentication_required">Enter the certificate password again so you can use your phone to unlock it next time.</string>
+    <string name="wave16_unlock_generic_failure">Your phone could not unlock the certificate. Try again or use the certificate password.</string>
 </resources>

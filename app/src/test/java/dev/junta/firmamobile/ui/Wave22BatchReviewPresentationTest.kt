@@ -111,7 +111,7 @@ class Wave22BatchReviewPresentationTest {
         // Technical evidence is complete even though only sixteen compact rows are composed.
         click("native-afirma-details-toggle")
         rule.onNodeWithTag("native-batch-document-bytes-31").performScrollTo()
-            .assertTextEquals("Datos locales del documento: 3 bytes")
+            .assertTextEquals("Datos del documento en este dispositivo: 3 bytes")
         rule.onNodeWithTag("native-batch-document-sha256-31").performScrollTo()
             .assertTextContains("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
                 substring = true)

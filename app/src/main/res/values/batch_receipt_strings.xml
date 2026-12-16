@@ -2,20 +2,20 @@
 <resources>
     <string name="native_batch_details_show">Ver resultados por documento</string>
     <string name="native_batch_details_hide">Ocultar resultados por documento</string>
-    <string name="native_batch_origin_local">Resultados de la operación local. Una firma generada no demuestra que el sitio la haya recibido o guardado. La entrega de la respuesta se indica por separado; no confirma aceptación administrativa.</string>
-    <string name="native_batch_origin_service">Lote con servicio remoto: estados comunicados por el servicio y posibles omisiones realizadas por este cliente. La entrega al sitio se indica por separado. No acredita aceptación administrativa ni revierte efectos parciales.</string>
+    <string name="native_batch_origin_local">Estos resultados son del dispositivo. Crear una firma no significa que la sede la haya recibido o guardado. La entrega de la respuesta se indica aparte y no confirma que la Administración haya aceptado el trámite.</string>
+    <string name="native_batch_origin_service">Se muestran los resultados que comunica el servicio y los documentos que haya omitido la aplicación. La entrega a la sede se indica aparte. Esto no confirma que la Administración haya aceptado el trámite ni deshace los pasos ya realizados.</string>
     <string name="native_batch_id">%1$d. Documento: %2$s</string>
     <string name="native_batch_status">Código de resultado: %1$s</string>
     <string name="native_batch_description">Descripción recibida: %1$s</string>
-    <string name="native_batch_status_done">Firma terminada; estado de guardado según el origen indicado.</string>
-    <string name="native_batch_status_pending_save">Firma producida; guardado no confirmado.</string>
-    <string name="native_batch_status_save_skipped">Firma producida; guardado omitido.</string>
+    <string name="native_batch_status_done">Firma completada. Si el resultado viene del móvil, no confirma que la sede haya guardado la firma.</string>
+    <string name="native_batch_status_pending_save">Firma creada. No se ha confirmado que se haya guardado.</string>
+    <string name="native_batch_status_save_skipped">Firma creada. Se ha omitido el paso de guardarla.</string>
     <string name="native_batch_status_save_failed">Error al guardar el resultado.</string>
-    <string name="native_batch_status_pre_failed">Error en la preparación o firma local.</string>
-    <string name="native_batch_status_post_failed">Error en la finalización del servicio.</string>
+    <string name="native_batch_status_pre_failed">No se pudo preparar o firmar el documento en el dispositivo.</string>
+    <string name="native_batch_status_post_failed">El servicio no pudo completar el último paso.</string>
     <string name="native_batch_status_skipped">Documento omitido.</string>
     <string name="native_batch_status_not_started">Documento no iniciado.</string>
-    <string name="native_batch_status_rollback">El servicio declara una reversión del guardado.</string>
-    <string name="native_batch_status_failed">Resultado negativo declarado por el servicio.</string>
-    <string name="native_batch_status_other">Consulte el código comunicado por el origen del resultado.</string>
+    <string name="native_batch_status_rollback">El servicio indica que ha deshecho el guardado.</string>
+    <string name="native_batch_status_failed">El servicio indica que la operación ha fallado.</string>
+    <string name="native_batch_status_other">Consulta el código de resultado recibido.</string>
 </resources>

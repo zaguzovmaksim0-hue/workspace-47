@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="native_cades_cosign_action">Engadir a miña sinatura ao documento xa asinado</string>
-    <string name="native_cades_cosign_notice">Comprobaranse as sinaturas anteriores e conservaranse ao engadir a nova. Se o ficheiro CAdES non contén o documento orixinal, asinarase a mesma pegada verificada: aquí non se terá lido nin comprobado o contido do documento. Isto non acredita a confianza nin o estado de revogación dos certificados anteriores.</string>
+    <string name="native_cades_cosign_notice">A aplicación comprobará e conservará as sinaturas anteriores. Se o ficheiro CAdES non inclúe o orixinal, asinarás a mesma pegada dixital xa comprobada, sen que a aplicación lea nin comprobe o documento. Non se comproba se os certificados anteriores son de confianza ou se revogaron.</string>
 </resources>

@@ -51,9 +51,9 @@ class NativeAfirmaConsentDialogTest {
         rule.onNodeWithTag("native-batch-document-bytes-0").assertDoesNotExist()
         rule.onNodeWithTag("native-batch-document-sha256-0").assertDoesNotExist()
         rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
-        rule.onNodeWithTag("native-batch-document-bytes-0").assertTextEquals("Datos locales del documento: 3 bytes")
+        rule.onNodeWithTag("native-batch-document-bytes-0").assertTextEquals("Datos del documento en este dispositivo: 3 bytes")
         rule.onNodeWithTag("native-batch-document-sha256-0").assertTextEquals(
-            "SHA-256 calculado localmente: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+            "Huella digital (SHA-256) calculada en este dispositivo: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         rule.onNodeWithTag("native-batch-document-unavailable-1").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("native-batch-document-sha256-1").assertDoesNotExist()
         rule.onNodeWithText("secret=1", substring = true).assertDoesNotExist()
@@ -123,7 +123,7 @@ class NativeAfirmaConsentDialogTest {
             .assertTextEquals("Documents: 3; positive results: 1; other results: 2.")
         rule.runOnIdle { state.value = state.value.copy(resultSummary = AfirmaResultSummary.ServiceResult) }
         rule.onNodeWithTag("native-multiphase-results")
-            .assertTextEquals("The service returned a result. This alone does not prove acceptance of the procedure.")
+            .assertTextEquals("The service replied. This does not confirm that your submission was accepted.")
         rule.runOnIdle { state.value = state.value.copy(resultSummary = null) }
         rule.onNodeWithTag("native-multiphase-results").assertDoesNotExist()
     }
@@ -243,7 +243,7 @@ class NativeAfirmaConsentDialogTest {
             assertEquals(1, cancelled)
             state.value = state.value.copy(phase = AfirmaConsentPhase.FINISHED, problem = AfirmaConsentProblem.HANDED_TO_PAGE)
         }
-        rule.onNodeWithText("This is not a server confirmation.", substring = true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("This does not confirm that the server received it.", substring = true).performScrollTo().assertIsDisplayed()
         rule.runOnIdle { state.value = state.value.copy(problem = AfirmaConsentProblem.CANCEL_HANDED_TO_PAGE) }
         rule.onNodeWithText("We cannot confirm whether the server received it.", substring = true)
             .performScrollTo().assertIsDisplayed()

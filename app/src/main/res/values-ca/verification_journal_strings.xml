@@ -1,33 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="verification_journal_entry">Diari de comprovacions d’aquesta sessió</string>
-    <string name="verification_journal_title">Diari de comprovacions de la sessió</string>
-    <string name="verification_journal_scope">Només comprovacions CMS/PDF/XML locals d’aquesta sessió; no és un historial complet de signatures. Les entrades desapareixen en recrear o tancar l’aplicació.</string>
-    <string name="verification_journal_integrity">Completada indica només integritat CMS/PDF/XML local, no confiança, vigència o revocació del certificat, validació de segells de temps ni acceptació remota.</string>
-    <string name="verification_journal_copies">Esborrar afecta només aquest diari; no revoca les instantànies ni les còpies JSON ja exportades.</string>
-    <string name="verification_journal_provider_warning">Una fallada del proveïdor pot deixar un fitxer extern parcial. Cancel·lar no desfà els bytes ja escrits.</string>
-    <string name="verification_journal_empty">Encara no hi ha comprovacions en aquesta sessió.</string>
+    <string name="verification_journal_entry">Mostra el diari d’aquesta sessió</string>
+    <string name="verification_journal_title">Diari d’aquesta sessió</string>
+    <string name="verification_journal_scope">El diari només recull operacions d’aquesta sessió, com les comprovacions de CMS/PDF/XML al dispositiu. No és un historial complet de signatures. Es buida quan tanques o reinicies l’aplicació.</string>
+    <string name="verification_journal_integrity">En una comprovació de CMS/PDF/XML, «Completada» només indica que la signatura coincideix amb el contingut signat. No confirma que el certificat sigui de confiança, continuï vigent o no s’hagi revocat. Tampoc valida els segells de temps ni confirma que la seu hagi acceptat el tràmit.</string>
+    <string name="verification_journal_copies">Esborrar el diari no elimina les còpies ja creades, inclosos els fitxers JSON exportats.</string>
+    <string name="verification_journal_provider_warning">Si falla el desament, pot quedar un fitxer incomplet a la destinació triada. Cancel·lar no esborra el que ja s’ha desat.</string>
+    <string name="verification_journal_empty">Encara no hi ha operacions en aquesta sessió.</string>
     <string name="verification_journal_clear">Esborra el diari</string>
     <string name="verification_journal_export">Exporta tot el diari (JSON)</string>
     <string name="verification_journal_close">Tanca</string>
     <string name="verification_journal_kind_verify">Verificació CMS/PDF/XML local</string>
-    <string name="verification_journal_completed">Completada (només integritat local)</string>
+    <string name="verification_journal_completed">Completada al dispositiu</string>
     <string name="verification_journal_cancelled">Cancel·lada</string>
     <string name="verification_journal_failed">Fallada</string>
     <string name="verification_journal_row">Núm. %1$d · %2$s · %3$s · %4$s</string>
-    <string name="verification_journal_choosing">Tria una destinació JSON o cancel·la.</string>
+    <string name="verification_journal_choosing">Tria on desar el fitxer JSON o cancel·la.</string>
     <string name="verification_journal_writing">S’està exportant el diari…</string>
     <string name="verification_journal_exported">Diari exportat.</string>
     <string name="verification_journal_export_cancelled">Exportació cancel·lada.</string>
-    <string name="verification_journal_export_failed">No s’ha pogut exportar. Pot quedar un fitxer extern parcial.</string>
+    <string name="verification_journal_export_failed">No s’ha pogut exportar. Pot quedar un fitxer incomplet a la destinació triada.</string>
     <string name="verification_journal_filter_all">Totes</string>
     <string name="verification_journal_filter_completed">Completades</string>
     <string name="verification_journal_filter_cancelled">Cancel·lades</string>
     <string name="verification_journal_filter_failed">Fallades</string>
-    <string name="verification_journal_count">%1$d de %2$d comprovacions</string>
-    <string name="verification_journal_filter_empty">No hi ha comprovacions amb aquest resultat.</string>
+    <string name="verification_journal_count">%1$d de %2$d operacions</string>
+    <string name="verification_journal_filter_empty">Cap operació coincideix amb els filtres.</string>
     <string name="verification_journal_show_all">Mostra-les totes</string>
-    <string name="verification_journal_clear_warning">Vols esborrar totes les comprovacions del diari d’aquesta sessió? Les còpies ja exportades es conservaran.</string>
+    <string name="verification_journal_clear_warning">Vols esborrar totes les entrades del diari d’aquesta sessió? Les còpies ja exportades es conservaran.</string>
     <string name="verification_journal_clear_confirm">Confirma l’esborrament</string>
     <string name="verification_journal_clear_cancel">Cancel·la</string>
 </resources>

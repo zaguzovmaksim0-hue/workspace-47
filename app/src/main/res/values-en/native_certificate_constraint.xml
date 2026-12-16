@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_afirma_exact_certificate">The site requires a specific certificate for this operation. It must match the one requested; unlocking it does not, by itself, authorize signing or sending.</string>
+    <string name="native_afirma_exact_certificate">You can only use the certificate the site requests. Unlocking it does not give permission to sign or send anything.</string>
 </resources>

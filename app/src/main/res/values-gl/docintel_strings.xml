@@ -2,7 +2,7 @@
 <resources>
     <string name="docintel_entry">Entender este PDF</string>
     <string name="docintel_title">Que di o documento</string>
-    <string name="docintel_privacy">O ficheiro puido cambiar. Esta lectura local non verifica a sinatura nin acredita a notificación.</string>
+    <string name="docintel_privacy">O ficheiro puido cambiar. Lelo neste dispositivo non comproba a sinatura nin demostra que recibises a notificación.</string>
     <string name="docintel_reading">Lendo o PDF…</string>
     <string name="docintel_no_text">Non atopo texto que poida ler. Pode ser unha dixitalización.</string>
     <string name="docintel_encrypted">O PDF está protexido. Non introduzas aquí o contrasinal.</string>
@@ -13,7 +13,7 @@
     <string name="docintel_no_fields">Non identifiquei referencias nin prazos claros. Revisa o orixinal.</string>
     <string name="docintel_page">Páxina %1$d</string>
     <string name="docintel_copy_csv">Copiar CSV</string>
-    <string name="docintel_csv_note">O CSV pode dar acceso ao documento. Cópiao só se o precisas.</string>
+    <string name="docintel_csv_note">O código CSV pode dar acceso ao documento. Cópiao só se o precisas.</string>
     <string name="docintel_copied">CSV copiado</string>
     <string name="docintel_terms">Prazo que aparece no PDF</string>
     <string name="docintel_business">Días hábiles: non contan os sábados, domingos nin festivos aplicables.</string>
@@ -32,7 +32,7 @@
     <string name="docintel_authority">Concello do órgano responsable</string>
     <string name="docintel_registry_basis">Aplícase o calendario de toda Andalucía, sen festivos locais.</string>
     <string name="docintel_counter_basis">Inclúense os festivos locais de ambos os concellos.</string>
-    <string name="docintel_estimate_blocked">Non podo confirmar que regras ou datas se aplican. Revisa a notificación.</string>
+    <string name="docintel_estimate_blocked">Non se puido confirmar que regras ou datas se aplican. Revisa a notificación.</string>
     <string name="docintel_save_ics">Gardar recordatorio (.ics)</string>
     <string name="docintel_ics_note">Só se garda a data estimada cun título xenérico. O ficheiro non se engade ao calendario.</string>
     <string name="docintel_saved">Recordatorio gardado</string>

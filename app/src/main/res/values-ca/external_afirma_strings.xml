@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="external_afirma_warning">Aquesta petició ha arribat de fora de l’aplicació. No es pot verificar el seu origen. Les dades s’enviaran als destinataris indicats. Confirma només si esperaves aquesta operació.</string>
+    <string name="external_afirma_warning">Aquesta petició ha arribat de fora de l’aplicació. No podem comprovar qui l’ha enviada. Les dades s’enviaran als destinataris indicats. Confirma només si esperaves aquesta operació.</string>
     <string name="external_afirma_caller_label">Sol·licitant</string>
     <string name="external_afirma_caller_unknown">Desconegut · no verificat</string>
-    <string name="external_afirma_certificate_only">No hi ha dades de document. Només s’enviarà el certificat públic seleccionat.</string>
-    <string name="external_afirma_certificate_evidence">Certificat públic: %1$d bytes · SHA-256: %2$s</string>
+    <string name="external_afirma_certificate_only">La petició no inclou cap document. Només s’enviarà el certificat públic que triïs.</string>
+    <string name="external_afirma_certificate_evidence">Certificat públic: %1$d bytes · Empremta digital (SHA-256): %2$s</string>
     <string name="external_afirma_busy">Ja hi ha una operació de signatura en curs. S\'ha rebutjat la petició externa i l\'operació actual continua.</string>
     <string name="external_afirma_rejected">La petició externa no és vàlida o no s\'admet. No s\'ha signat ni enviat res.</string>
-    <string name="external_afirma_expired">La petició externa ha caducat abans de poder revisar-la. Torna a iniciar-la des del seu origen.</string>
+    <string name="external_afirma_expired">La petició externa ha caducat abans de poder revisar-la. Torna a iniciar-la al web o a l’aplicació que l’ha enviada.</string>
     <string name="external_afirma_fetch_warning">La sol·licitud ve de fora de l’aplicació i no podem verificar qui l’ha enviada. En baixar-la, el servidor pot eliminar-la. Si després cancel·les, potser hauràs d’iniciar una sol·licitud nova al lloc web o a l’aplicació que l’ha iniciada. Aquest pas encara no signa res ni envia el teu certificat.</string>
     <string name="external_afirma_fetch_restart">Torna al lloc web o a l’aplicació que ha iniciat la sol·licitud i comença’n una de nova. La baixada no es repetirà automàticament.</string>
     <string name="external_afirma_fetch_confirm">Baixa la sol·licitud</string>

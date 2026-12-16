@@ -3,6 +3,6 @@
     <string name="wave13_upload_too_many">Too many files selected. Select no more than %1$d.</string>
     <string name="wave13_upload_unreadable">The selected file could not be read. Save a copy on your device and select that copy.</string>
     <string name="wave13_upload_unsupported">Files cannot be selected this way. Check whether the portal offers another way to attach a file.</string>
-    <string name="wave13_upload_picker_unavailable">The file picker could not open. Check that the files app on your device is available and try again.</string>
-    <string name="wave13_upload_busy">A file selection is already open. Finish or cancel it before starting another.</string>
+    <string name="wave13_upload_picker_unavailable">The window for choosing files didn’t open. Check that you can open your files app and try again.</string>
+    <string name="wave13_upload_busy">You’re already choosing files. Finish or cancel before choosing more.</string>
 </resources>

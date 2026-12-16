@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="external_afirma_warning">This request came from outside the app. Its source cannot be verified. Data will be sent to the recipients shown. Confirm only if you expected this operation.</string>
-    <string name="external_afirma_caller_label">Caller</string>
+    <string name="external_afirma_warning">This request came from outside the app. We cannot check who sent it. Data will be sent to the recipients shown. Confirm only if you expected this operation.</string>
+    <string name="external_afirma_caller_label">Requested by</string>
     <string name="external_afirma_caller_unknown">Unknown · unverified</string>
-    <string name="external_afirma_certificate_only">There is no document payload. Only the selected public certificate will be sent.</string>
-    <string name="external_afirma_certificate_evidence">Public certificate: %1$d bytes · SHA-256: %2$s</string>
+    <string name="external_afirma_certificate_only">The request does not include a document. Only the public certificate you select will be sent.</string>
+    <string name="external_afirma_certificate_evidence">Public certificate: %1$d bytes · Digital fingerprint (SHA-256): %2$s</string>
     <string name="external_afirma_busy">A signing operation is already in progress. The external request was rejected and the current operation continues.</string>
     <string name="external_afirma_rejected">The external request is invalid or not supported. Nothing was signed or sent.</string>
-    <string name="external_afirma_expired">The external request expired before it could be reviewed. Start it again from its source.</string>
-    <string name="external_afirma_fetch_warning">The request came from outside this app and we cannot verify who sent it. Downloading may delete the request from the server. If you cancel afterwards, you may need to start a new request in the website or app that started this one. This step does not sign anything or send your certificate yet.</string>
+    <string name="external_afirma_expired">The external request expired before it could be reviewed. Start it again on the website or in the app that sent it.</string>
+    <string name="external_afirma_fetch_warning">The request came from outside this app and we cannot verify who sent it. Downloading may delete the request from the server. If you cancel afterwards, you may need to make a new request on the original website or in the original app. This step does not sign anything or send your certificate yet.</string>
     <string name="external_afirma_fetch_restart">Go back to the website or app that started the request and start a new one. The download will not be repeated automatically.</string>
     <string name="external_afirma_fetch_confirm">Download request</string>
     <string name="external_afirma_fetch_unknown_destination">Shown after download</string>

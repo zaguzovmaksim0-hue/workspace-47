@@ -29,11 +29,11 @@
         <item quantity="one">servizo</item>
         <item quantity="other">servizos</item>
     </plurals>
-    <string name="catalog_legend_verified">verificado</string>
-    <string name="catalog_legend_unverified">sen verificar</string>
+    <string name="catalog_legend_verified">na selección</string>
+    <string name="catalog_legend_unverified">outros portais</string>
     <string name="certificate_validity_not_yet_valid">Certificado aínda non válido</string>
     <string name="certificate_validity_expired">Certificado caducado</string>
-    <string name="certificate_validity_expiring_soon">Certificado próximo a caducar</string>
-    <string name="certificate_validity_valid">Certificado vixente</string>
+    <string name="certificate_validity_expiring_soon">O certificado caduca axiña</string>
+    <string name="certificate_validity_valid">Certificado dentro do prazo de validez</string>
     <string name="certificate_validity_starts_at">Válido a partir do %1$s.</string>
 </resources>

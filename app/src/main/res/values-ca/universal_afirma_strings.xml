@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="catalog_verification_copy">Només les seus marcades com a verificades s’han comprovat de principi a fi amb aquesta aplicació.</string>
-    <string name="native_afirma_reason">Codi tècnic: %1$s</string>
+    <string name="catalog_verification_copy">El punt indica quins portals apareixen a «Selecció». Comprova l’adreça abans d’identificar-te.</string>
+    <string name="native_afirma_reason">Codi per al servei d’ajuda: %1$s</string>
 </resources>

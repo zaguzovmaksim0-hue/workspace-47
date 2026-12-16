@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave13_dialogs_password_file">Comprova la contrasenya d’exportació. Si el fitxer encara no s’obre, prova-ho amb una altra còpia .p12 o .pfx.</string>
+    <string name="wave13_dialogs_password_file">Comprova la contrasenya que vas triar en exportar el certificat. Si el fitxer encara no s’obre, prova-ho amb una altra còpia .p12 o .pfx.</string>
     <string name="wave13_dialogs_password">Fes servir la contrasenya que vas triar en exportar el certificat, no la del portal.</string>
     <string name="wave13_dialogs_file">Tria una altra còpia .p12 o .pfx o torna a exportar el certificat.</string>
     <string name="wave13_dialogs_encryption">Torna a exportar el certificat amb un mètode de xifratge actual.</string>
-    <string name="wave13_dialogs_single">Exporta només la identitat que vols fer servir en aquest tràmit.</string>
-    <string name="wave13_dialogs_private_key">Exporta una còpia que inclogui la clau privada o tria un altre certificat.</string>
+    <string name="wave13_dialogs_single">Exporta només el certificat que necessites per a aquest tràmit amb la seva clau privada.</string>
+    <string name="wave13_dialogs_private_key">Quan exportis el certificat, marca l’opció d’incloure la clau privada. Si no pots, tria un altre certificat.</string>
     <string name="wave13_dialogs_signing">Tria un certificat que permeti signar documents.</string>
     <string name="wave13_dialogs_expired">Tria un certificat vigent o demana’n un de nou a l’entitat que el va emetre.</string>
-    <string name="wave13_dialogs_early">Comprova la data del telèfon. Si és correcta, espera que comenci la validesa o tria un altre certificat.</string>
+    <string name="wave13_dialogs_early">Comprova la data del telèfon. Si és correcta, espera que el certificat sigui vàlid o tria un altre certificat.</string>
     <string name="wave13_dialogs_match">Torna a exportar el certificat juntament amb la seva clau privada.</string>
-    <string name="wave13_dialogs_access">Desa una còpia al telèfon i torna-la a triar al selector de fitxers.</string>
+    <string name="wave13_dialogs_access">Desa una còpia al telèfon i tria aquesta còpia.</string>
     <string name="wave13_dialogs_full">Treu de la llista un certificat que ja no facis servir i torna a afegir-hi aquest.</string>
     <string name="wave13_dialogs_saved">Tria’l als certificats desats; no cal que el tornis a afegir.</string>
     <string name="wave13_dialogs_storage">Torna a obrir l’aplicació i comprova la llista de certificats abans de tornar-ho a provar.</string>
@@ -23,7 +23,7 @@
     <string name="wave13_dialogs_help_title">Ajuda amb el certificat</string>
     <string name="wave13_dialogs_diagnosis_ambiguous">No s’ha pogut obrir el fitxer amb aquesta contrasenya.</string>
     <string name="wave13_dialogs_diagnosis_file">No es pot llegir el fitxer del certificat.</string>
-    <string name="wave13_dialogs_diagnosis_protection">Aquest telèfon no admet el sistema de protecció del fitxer.</string>
+    <string name="wave13_dialogs_diagnosis_protection">El telèfon no pot obrir fitxers protegits d’aquesta manera.</string>
     <string name="wave13_dialogs_diagnosis_type">No es reconeix el format del certificat.</string>
     <string name="wave13_dialogs_diagnosis_key">L’aplicació no admet aquest tipus de clau.</string>
 </resources>

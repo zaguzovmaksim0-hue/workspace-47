@@ -1,33 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="verification_journal_entry">This session’s verification journal</string>
-    <string name="verification_journal_title">Session verification journal</string>
-    <string name="verification_journal_scope">Only local CMS/PDF/XML checks in this session, not a complete signing history. Entries disappear when the app is recreated or closed.</string>
-    <string name="verification_journal_integrity">Completed records local CMS/PDF/XML integrity only, not certificate trust, validity, revocation, timestamp validation or remote acceptance.</string>
-    <string name="verification_journal_copies">Clear affects this journal only; snapshots and exported JSON copies cannot be revoked.</string>
-    <string name="verification_journal_provider_warning">A provider error can leave a partial external file. Cancellation cannot undo bytes already written.</string>
-    <string name="verification_journal_empty">No checks in this session yet.</string>
+    <string name="verification_journal_entry">View this session’s journal</string>
+    <string name="verification_journal_title">Session journal</string>
+    <string name="verification_journal_scope">This journal covers only this session, including CMS/PDF/XML checks on this device. It is not a complete signing history. Entries disappear when the app is closed or recreated.</string>
+    <string name="verification_journal_integrity">For CMS/PDF/XML checks, “Completed” means integrity only: the signature matches the signed content. It does not confirm certificate trust, validity or revocation status. It does not validate timestamps or confirm remote acceptance by the site.</string>
+    <string name="verification_journal_copies">Clearing the journal does not delete existing copies. These copies, including exported JSON files, cannot be revoked.</string>
+    <string name="verification_journal_provider_warning">If saving fails, a partial file may remain where you chose to save it. Cancelling does not erase data already written.</string>
+    <string name="verification_journal_empty">No activity in this session yet.</string>
     <string name="verification_journal_clear">Clear journal</string>
     <string name="verification_journal_export">Export entire journal (JSON)</string>
     <string name="verification_journal_close">Close</string>
     <string name="verification_journal_kind_verify">Local CMS/PDF/XML verification</string>
-    <string name="verification_journal_completed">Completed (local integrity only)</string>
+    <string name="verification_journal_completed">Completed on this device</string>
     <string name="verification_journal_cancelled">Cancelled</string>
     <string name="verification_journal_failed">Failed</string>
     <string name="verification_journal_row">No. %1$d · %2$s · %3$s · %4$s</string>
-    <string name="verification_journal_choosing">Choose a JSON destination or cancel.</string>
+    <string name="verification_journal_choosing">Choose where to save the JSON file or cancel.</string>
     <string name="verification_journal_writing">Exporting journal…</string>
     <string name="verification_journal_exported">Journal exported.</string>
     <string name="verification_journal_export_cancelled">Export cancelled.</string>
-    <string name="verification_journal_export_failed">Export failed. A partial external file may remain.</string>
+    <string name="verification_journal_export_failed">Export failed. A partial file may remain where you chose to save it.</string>
     <string name="verification_journal_filter_all">All</string>
     <string name="verification_journal_filter_completed">Completed</string>
     <string name="verification_journal_filter_cancelled">Cancelled</string>
     <string name="verification_journal_filter_failed">Failed</string>
-    <string name="verification_journal_count">%1$d of %2$d checks</string>
-    <string name="verification_journal_filter_empty">No checks match this filter.</string>
+    <string name="verification_journal_count">%1$d of %2$d entries</string>
+    <string name="verification_journal_filter_empty">No entries match these filters.</string>
     <string name="verification_journal_show_all">Show all</string>
-    <string name="verification_journal_clear_warning">Clear all checks from this session’s journal? Already exported copies will remain.</string>
+    <string name="verification_journal_clear_warning">Clear all entries from this session’s journal? Already exported copies will remain.</string>
     <string name="verification_journal_clear_confirm">Confirm clear</string>
     <string name="verification_journal_clear_cancel">Cancel</string>
 </resources>

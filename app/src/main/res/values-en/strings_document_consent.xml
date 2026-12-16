@@ -2,6 +2,6 @@
 <resources>
     <string name="signing_document_name_unavailable">Document name: unavailable</string>
     <string name="signing_document_bytes">Received document size: %1$d bytes</string>
-    <string name="signing_document_sha256">SHA-256 of the received document: %1$s</string>
-    <string name="signing_document_metadata_unavailable">Document name, size and SHA-256 unavailable. The input may be a challenge, a digest or a protocol envelope; its digest does not identify the document.</string>
+    <string name="signing_document_sha256">Digital fingerprint (SHA-256) of the document received: %1$s</string>
+    <string name="signing_document_metadata_unavailable">The document’s name, size and digital fingerprint (SHA-256) are unknown. The app may have received only a verification code, a fingerprint or request details. The fingerprint of that data does not identify the document.</string>
 </resources>

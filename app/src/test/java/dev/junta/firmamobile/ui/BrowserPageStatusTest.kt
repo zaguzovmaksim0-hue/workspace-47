@@ -66,7 +66,7 @@ class BrowserPageStatusTest {
         val events = mutableListOf<String>()
         showStatus(state, events)
 
-        rule.onNodeWithText("No se pudo preparar una sesión nueva de certificado. Vuelve a iniciar el acceso.")
+        rule.onNodeWithText("No se pudo iniciar una nueva sesión con el certificado. Vuelve a intentar acceder.")
             .assertIsDisplayed()
         assertLiveRegion(LiveRegionMode.Assertive)
         rule.onNodeWithText("stale upload", substring = true).assertDoesNotExist()
@@ -253,7 +253,7 @@ class BrowserPageStatusTest {
             state.value = BrowserPageStatusState(globalClearResult = true)
         }
 
-        rule.onNodeWithText("Se confirmó el borrado de los datos web guardados anteriormente.").assertIsDisplayed()
+        rule.onNodeWithText("Se han borrado los datos web guardados.").assertIsDisplayed()
         assertLiveRegion(LiveRegionMode.Polite)
         rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
         rule.onNodeWithTag(BROWSER_LOADING_TAG).assertDoesNotExist()
@@ -277,7 +277,7 @@ class BrowserPageStatusTest {
         val events = mutableListOf<String>()
         showStatus(state, events)
 
-        rule.onNodeWithText("Preparando una sesión nueva de certificado…").assertIsDisplayed()
+        rule.onNodeWithText("Preparando una nueva sesión con el certificado…").assertIsDisplayed()
         assertLiveRegion(LiveRegionMode.Polite)
         rule.onNodeWithTag(BROWSER_LOADING_TAG).assertIsDisplayed()
         rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()
@@ -289,7 +289,7 @@ class BrowserPageStatusTest {
                 browserError = BrowserErrorCode.NETWORK_ERROR,
             )
         }
-        rule.onNodeWithText("Preparando una sesión nueva de certificado…").assertIsDisplayed()
+        rule.onNodeWithText("Preparando una nueva sesión con el certificado…").assertIsDisplayed()
         assertLiveRegion(LiveRegionMode.Polite)
         rule.onNodeWithText("stale upload", substring = true).assertDoesNotExist()
         rule.onNodeWithContentDescription("Reintentar").assertDoesNotExist()

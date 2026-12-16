@@ -17,7 +17,7 @@
 
 ## Producto y evidencias
 
-- [Especificación](spec.md).
+- [Especificación interna del diseño inicial](spec.md) (no es la guía de uso actual).
 - [Inventario de compatibilidad](compatibility/all-spanish-public-portals-inventory.md).
 - [Observaciones de protocolos](protocol-observations.md).
 - `compatibility/` contiene evidencias de descubrimiento y compatibilidad.

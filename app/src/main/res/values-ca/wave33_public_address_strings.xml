@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave33_public_address_error">Fes servir una adreça pública HTTPS (https://).</string>
+    <string name="wave33_public_address_error">Copia l’adreça d’un lloc web públic que faci servir HTTPS (https://).</string>
 </resources>

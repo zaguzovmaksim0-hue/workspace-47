@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave11_verdict_checked">Integridad comprobada</string>
-    <string name="wave11_verdict_invalid">Error de integridad</string>
+    <string name="wave11_verdict_checked">La firma coincide con el contenido firmado</string>
+    <string name="wave11_verdict_invalid">La comprobación ha fallado</string>
     <string name="wave11_verdict_action">Hace falta el original</string>
     <string name="wave11_verdict_unavailable">No se ha podido comprobar</string>
     <string name="wave11_verdict_choose_original">Elegir el archivo original</string>
     <string name="wave11_verdict_show_details">Mostrar los detalles de esta firma</string>
     <string name="wave11_verdict_hide_details">Ocultar los detalles de esta firma</string>
-    <string name="wave11_verdict_offline_note">La comprobación se hace en este dispositivo. No se consulta si el certificado ha sido revocado.</string>
+    <string name="wave11_verdict_offline_note">La firma se comprueba en este dispositivo, sin conexión. No se consulta si quien emitió el certificado lo ha anulado.</string>
 </resources>

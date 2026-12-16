@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="catalog_verification_copy">Solo las sedes marcadas como verificadas se han comprobado de principio a fin con esta aplicación.</string>
-    <string name="native_afirma_reason">Código técnico: %1$s</string>
+    <string name="catalog_verification_copy">El punto indica qué portales aparecen en «Selección». Comprueba la dirección antes de identificarte.</string>
+    <string name="native_afirma_reason">Código para el servicio de ayuda: %1$s</string>
 </resources>

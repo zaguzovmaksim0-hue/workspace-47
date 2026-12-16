@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="native_afirma_pdf_cosign">Gehitu sinadura bat dagoeneko sinatutako PDF dokumentuari</string>
-    <string name="native_afirma_pdf_prior_signatures">Aurreko sinadura bateragarriak egiaztatuko dira berria gehitu aurretik. Haien osotasuna egiaztatzeak ez du haien ziurtagirien identitatea edo fidagarritasuna frogatzen. Ez da sinadurarik ordezten.</string>
+    <string name="native_afirma_pdf_prior_signatures">Zure sinadura gehitu aurretik, aplikazioak onartzen dituen aurreko sinadurak egiaztatuko ditu, bat ere ordeztu gabe. Horrek ez du baieztatzen nork sinatu duen edo ziurtagiriak fidagarriak diren.</string>
     <string name="native_afirma_pdf_visible_page">Sinadura ikusgaia PDFaren %1$d. orrian.</string>
-    <string name="native_afirma_pdf_visible_position">Zigilu zuria testu beltzarekin: biratutako orriko koordenatuak puntutan (ezkerra, behekoa, eskuina, goikoa): %1$s. PDFko edukia estal dezake.</string>
+    <string name="native_afirma_pdf_visible_position">Testu beltzeko zigilu zuriak PDFaren zati bat estal dezake. Kokapena biratutako orrian, puntutan (ezkerra, behea, eskuina, goia): %1$s.</string>
 </resources>

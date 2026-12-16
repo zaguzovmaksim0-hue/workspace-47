@@ -19,7 +19,7 @@
     <string name="display_today">today</string>
     <string name="home_key_sign">sign</string>
     <string name="home_key_verify">verify</string>
-    <string name="home_key_journal">log</string>
+    <string name="home_key_journal">journal</string>
     <string name="home_key_reminders">alerts</string>
     <plurals name="certificate_validity_days_left">
         <item quantity="one">%1$d day left</item>
@@ -29,11 +29,11 @@
         <item quantity="one">service</item>
         <item quantity="other">services</item>
     </plurals>
-    <string name="catalog_legend_verified">verified</string>
-    <string name="catalog_legend_unverified">not verified</string>
+    <string name="catalog_legend_verified">in the selection</string>
+    <string name="catalog_legend_unverified">other sites</string>
     <string name="certificate_validity_not_yet_valid">Certificate not yet valid</string>
     <string name="certificate_validity_expired">Certificate expired</string>
-    <string name="certificate_validity_expiring_soon">Certificate expiring soon</string>
-    <string name="certificate_validity_valid">Certificate within validity period</string>
+    <string name="certificate_validity_expiring_soon">Certificate expires soon</string>
+    <string name="certificate_validity_valid">Certificate is within its validity period</string>
     <string name="certificate_validity_starts_at">Valid from %1$s.</string>
 </resources>

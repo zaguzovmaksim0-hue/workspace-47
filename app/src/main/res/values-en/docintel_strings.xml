@@ -2,7 +2,7 @@
 <resources>
     <string name="docintel_entry">Understand this PDF</string>
     <string name="docintel_title">What the document says</string>
-    <string name="docintel_privacy">The file may have changed. This on-device reading does not verify the signature or prove you were notified.</string>
+    <string name="docintel_privacy">The file may have changed. Reading it on this device does not verify the signature or prove you received the notice.</string>
     <string name="docintel_reading">Reading the PDF…</string>
     <string name="docintel_no_text">No readable text found. This may be a scan.</string>
     <string name="docintel_encrypted">This PDF is protected. Do not enter a password here.</string>
@@ -32,7 +32,7 @@
     <string name="docintel_authority">Municipality of the responsible authority</string>
     <string name="docintel_registry_basis">Andalucía’s regional calendar applies, without local holidays.</string>
     <string name="docintel_counter_basis">Local holidays in both municipalities are included.</string>
-    <string name="docintel_estimate_blocked">I cannot confirm which rules or dates apply. Check the notice.</string>
+    <string name="docintel_estimate_blocked">The app cannot confirm which rules or dates apply. Check the notice.</string>
     <string name="docintel_save_ics">Save reminder (.ics)</string>
     <string name="docintel_ics_note">Only a generic title and the estimated date are saved. The file is not added to your calendar.</string>
     <string name="docintel_saved">Reminder saved</string>

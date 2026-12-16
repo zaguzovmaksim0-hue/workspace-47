@@ -10,7 +10,7 @@
     <string name="v15_shell_dark">Tema escuro</string>
     <string name="v15_shell_system">Usar o tema do teléfono</string>
     <string name="v15_shell_motion">Reducir o movemento</string>
-    <string name="v15_shell_maintenance">Diagnóstico e mantemento</string>
+    <string name="v15_shell_maintenance">Comprobacións e axuda</string>
     <string name="v15_shell_privacy">Privacidade</string>
     <string name="v15_shell_language_blocked">Remata a operación antes de cambiar de idioma.</string>
     <string name="v15_shell_system_locale">Neste teléfono, cambia o idioma nos axustes do sistema.</string>
@@ -21,8 +21,8 @@
     <string name="v15_shell_step_unlock">Acceso</string>
     <string name="v15_shell_step_ready">Listo</string>
     <string name="v15_shell_step">Paso %1$d: %2$s</string>
-    <string name="v15_shell_next">Escoller a duración do acceso</string>
-    <string name="v15_shell_back">Cambiar o contrasinal introducido</string>
+    <string name="v15_shell_next">Escoller canto tempo deixar o certificado desbloqueado</string>
+    <string name="v15_shell_back">Editar o contrasinal que escribiches</string>
     <string name="v15_shell_long_access">Durante 24 horas, quen use este teléfono podería usar o teu certificado. Bloquéao ao rematar.</string>
     <string name="v15_shell_lock">Bloquear</string>
     <string name="v15_shell_remaining">Queda %1$s</string>

@@ -1,19 +1,19 @@
 <resources>
     <string name="v15_portal_open">Obre la seu</string>
     <string name="v15_portal_guides">Tràmits pas a pas</string>
-    <string name="v15_portal_verified">Verificats</string>
-    <string name="v15_portal_legend">Es va comprovar tot el tràmit en el seu moment. La seu pot haver canviat.</string>
+    <string name="v15_portal_verified">Selecció</string>
+    <string name="v15_portal_legend">Per cercar a tots els portals, prem «Tots».</string>
     <string name="v15_portal_step">%1$d. %2$s</string>
-    <string name="v15_portal_listed">El domini consta al directori. Revisa el tràmit abans de signar.</string>
-    <string name="v15_portal_unlisted">Domini no verificat. Comprova l’adreça en una font oficial.</string>
-    <string name="v15_portal_idn">Aquest domini conté caràcters que es poden confondre. Comprova l’adreça.</string>
+    <string name="v15_portal_listed">El domini figura a la llista de seus. Revisa la pàgina i la sol·licitud abans de signar.</string>
+    <string name="v15_portal_unlisted">L’aplicació no reconeix aquesta adreça. Comprova-la en una font oficial abans d’introduir dades.</string>
+    <string name="v15_portal_idn">Alguns caràcters de l’adreça s’assemblen a d’altres. Comprova-la en una font oficial.</string>
     <string name="v15_portal_print">Desa o imprimeix com a PDF</string>
     <string name="v15_portal_print_body">La pàgina de %1$s pot contenir dades personals. Android enviarà el contingut al servei d’impressió que triïs.</string>
     <string name="v15_portal_print_failed">No s’ha pogut imprimir aquesta pàgina. Comprova que continuï oberta.</string>
     <string name="v15_portal_switch">Canvia el certificat</string>
-    <string name="v15_portal_switch_body">Totes les seus oblidaran el certificat triat. Intentarem esborrar les dades de %1$s. Pot quedar una sessió oberta. Desa la feina i tanca la sessió abans de canviar de titular.</string>
+    <string name="v15_portal_switch_body">Desa la feina i tanca la sessió abans de canviar de titular. L’aplicació oblidarà quin certificat has triat a cada seu. Intentarà esborrar les dades de %1$s, però la sessió pot quedar oberta.</string>
     <string name="v15_portal_switch_busy">Oblidant la tria…</string>
-    <string name="v15_portal_switch_partial">La seu pot mantenir la sessió oberta. Tanca-la abans de canviar de titular.</string>
+    <string name="v15_portal_switch_partial">Desa la feina i tanca la sessió a la seu abans de canviar de titular. Encara que l’aplicació oblidi quin certificat has triat, les galetes desades poden mantenir la sessió oberta.</string>
     <string name="v15_portal_switch_failed">No s’ha pogut confirmar el canvi. Comprova el titular abans de continuar.</string>
     <string name="v15_portal_switch_ready">S’ha esborrat la selecció anterior.</string>
     <string name="v15_portal_switch_ack">Oblida la tria</string>
@@ -22,12 +22,12 @@
     <string name="v15_portal_timeout">El certificat es bloquejarà aviat. Desa la feina. La seu pot tenir un altre termini.</string>
     <string name="v15_portal_timeout_check">Comprova que el certificat segueixi desbloquejat abans de continuar.</string>
     <string name="v15_portal_error_address">Revisa l’adreça al web oficial de l’organisme.</string>
-    <string name="v15_portal_error_secure">No introdueixis dades. Comprova el domini i la data del mòbil.</string>
+    <string name="v15_portal_error_secure">No introdueixis dades. Comprova l’adreça del web i la data del mòbil.</string>
     <string name="v15_portal_error_receipt">Abans de repetir l’enviament, busca el justificant a la seu.</string>
     <string name="v15_portal_error_login">Comprova quins mitjans d’identificació admet aquest tràmit.</string>
     <string name="v15_portal_error_redirect">La seu torna a la mateixa pàgina. Revisa l’enllaç oficial abans de tornar-hi.</string>
     <string name="v15_portal_error_expired">El certificat de la seu ha caducat. No introdueixis dades i comprova la data del mòbil.</string>
-    <string name="v15_portal_error_mismatch">El certificat no correspon a aquest domini. No introdueixis dades.</string>
+    <string name="v15_portal_error_mismatch">El certificat del web no correspon a aquesta adreça. No introdueixis dades.</string>
     <string name="v15_portal_error_network">Revisa la connexió i comprova si ja hi ha un justificant.</string>
     <string name="v15_portal_error_ambiguous">El mateix codi pot indicar problemes diferents. Comprova el justificant abans de repetir el tràmit.</string>
     <string name="v15_portal_error_document">Revisa el document original i el format que demana la seu.</string>
@@ -41,7 +41,7 @@
     <string name="v15_guide_work_2">Tria el certificat i comprova el nom del titular.  «DNIe o certificado»</string>
     <string name="v15_guide_work_3">Obre l’informe i revisa les dates.  «Consultar vida laboral»</string>
     <string name="v15_guide_work_4">Desa una còpia en PDF.  «Descargar vida laboral»</string>
-    <string name="v15_guide_tax_title">Estar al corrent</string>
+    <string name="v15_guide_tax_title">Estar al corrent amb Hisenda</string>
     <string name="v15_guide_tax_summary">Demana el certificat d’estar al corrent amb Hisenda.</string>
     <string name="v15_guide_tax_1">Inicia la sol·licitud G304.  «Solicitud»</string>
     <string name="v15_guide_tax_2">Identifica’t amb el certificat.  «Acceso con Certificado o DNIe»</string>
@@ -72,14 +72,14 @@
     <string name="v15_guide_mercurio_4">Revisa els adjunts abans de signar. Desa el justificant.  «Firmar y registrar»</string>
     <string name="v15_guide_dgt_title">Punts i multes</string>
     <string name="v15_guide_dgt_summary">Consulta els punts o revisa les multes de la DGT.</string>
-    <string name="v15_guide_dgt_1">Obre la consulta de saldo.  «Consulta de puntos con certificado»</string>
+    <string name="v15_guide_dgt_1">Obre la consulta de punts.  «Consulta de puntos con certificado»</string>
     <string name="v15_guide_dgt_2">Tria com identificar-te.  «DNIe / Certificado electrónico»</string>
     <string name="v15_guide_dgt_3">Revisa els punts o busca les sancions.  «Mis multas»</string>
     <string name="v15_guide_dgt_4">Si necessites un justificant, descarrega el certificat.  «Descargar certificado de puntos»</string>
     <string name="v15_guide_fnmt_title">Renovar el certificat FNMT</string>
     <string name="v15_guide_fnmt_summary">Comprova si encara pots renovar el certificat de persona física.</string>
     <string name="v15_guide_fnmt_1">Consulta els requisits i l’equip necessari.  «Solicitar Renovación»</string>
-    <string name="v15_guide_fnmt_2">Si és vigent, identifica el certificat actual.  «Acceso con Certificado»</string>
+    <string name="v15_guide_fnmt_2">Si el certificat actual encara és vigent, selecciona’l.  «Acceso con Certificado»</string>
     <string name="v15_guide_fnmt_3">Revisa les dades abans de signar.  «Firmar solicitud»</string>
     <string name="v15_guide_fnmt_4">Segueix els passos del correu de la FNMT per descarregar-lo.  «Descargar Certificado»</string>
 </resources>

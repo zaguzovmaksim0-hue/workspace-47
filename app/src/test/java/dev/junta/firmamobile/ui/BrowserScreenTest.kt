@@ -205,7 +205,7 @@ class BrowserScreenTest {
         rule.onNodeWithText("Borrar datos de este sitio").performClick()
         rule.onNodeWithText("Borrar datos de este sitio").assertIsDisplayed()
         rule.runOnIdle { check("clear-site" !in events) }
-        rule.onNodeWithText("Borrar este sitio").performClick()
+        rule.onNodeWithText("Borrar datos").performClick()
         rule.runOnIdle { check(events.last() == "clear-site") }
 
         rule.onNodeWithContentDescription("Más opciones").performClick()
