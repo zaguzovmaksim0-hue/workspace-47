@@ -5,18 +5,20 @@ Firma Mobile funciona en **Android 8.0 o posterior**. Es una aplicación indepen
 ## Instalar la aplicación
 
 1. Busca el archivo de instalación para Android (`.apk`) en las [versiones publicadas por el proyecto](https://github.com/zaguzovmaksim0-hue/workspace-47/releases). Si usas la versión que te facilitó directamente el desarrollador, pídele una actualización compatible.
-2. Comprueba el origen y la versión del archivo. Si tienes dudas o Android te avisa de un riesgo, no lo instales. Para instalar la aplicación no tienes que enviar tu certificado ni tu contraseña a nadie.
+2. Comprueba el origen y la versión del archivo. Si no puedes verificarlo o Android te avisa de un riesgo, no lo instales. Nadie necesita tu certificado ni tu contraseña para darte la aplicación.
 3. Abre el archivo en **Descargas** y pulsa **Instalar**. Si Android pide permiso para instalar desde esa aplicación, concédelo solo si confías en el archivo. Retira el permiso al terminar.
 4. Abre **Firma Mobile**. Si solo quieres buscar un trámite, entra en **Portales**. No necesitas añadir un certificado.
 
-La última versión publicada puede ser anterior a la que describe esta guía. Las pantallas y funciones pueden variar. No uses una versión antigua para actualizar la aplicación.
+Esta guía describe la versión 0.2.25. La última [versión publicada](https://github.com/zaguzovmaksim0-hue/workspace-47/releases/latest) puede ser anterior y tener otras pantallas o funciones. No instales una versión más antigua para actualizar la aplicación.
 
 ## Usar tu certificado
 
-En **Inicio**, elige tu archivo `.p12` o `.pfx`, escribe su contraseña y elige cuánto tiempo quieres mantenerlo desbloqueado. Si no tienes un certificado, solicítalo a una entidad emisora. Firma Mobile no lo expide.
+En **Inicio**, elige tu archivo `.p12` o `.pfx`, escribe su contraseña y elige durante cuánto tiempo quedará desbloqueado: 15 minutos, una hora o 24 horas. Si no tienes un certificado, solicítalo a una entidad emisora. Firma Mobile no lo expide.
 
 - **Para hacer un trámite**, abre **Portales**, busca el servicio y comprueba la dirección de la sede. Puedes elegir tu región sin dar permiso de ubicación. Confirma solo las solicitudes que esperabas.
 - **Para firmar un PDF**, abre **Documentos** y pulsa **Firmar PDF**. Revisa el documento, confirma y guarda la copia firmada. No se envía a ninguna sede por el hecho de firmarla.
+
+Si una página quiere abrir otra ventana sin que lo hayas pedido, puedes cancelarlo. Abrirla no da permiso para usar tu certificado. Comprueba el destino antes de autorizar el acceso o la firma.
 
 Si presentas una solicitud, **guarda el justificante que te dé la sede**. Si la conexión se corta, comprueba si la solicitud figura como presentada antes de volver a enviarla.
 
@@ -37,6 +39,6 @@ Si necesitas cambiar a una versión con otra firma, confirma primero el origen d
 <details>
 <summary>Comprobación técnica del archivo</summary>
 
-Para comprobar la firma y la suma de verificación antes de instalar, consulta la [guía de verificación del APK diario](daily-apk-signing.md#verifying-an-apk) y la [clave de distribución](release-signing.md). Las versiones de prueba no sirven para actualizar el APK diario.
+Para comprobar la firma y la suma de verificación antes de instalar, consulta la [guía de verificación del APK diario](daily-apk-signing.md#verifying-an-apk) y la [clave de distribución](release-signing.md). Comprueba que coincidan tanto la firma como la suma. Si no coinciden, no instales el archivo. Las versiones de prueba no sirven para actualizar el APK diario.
 
 </details>

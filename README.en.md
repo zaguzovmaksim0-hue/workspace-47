@@ -15,7 +15,7 @@ Sign PDFs and use your digital certificate to access Spanish public services on 
 - **Sign a PDF.** In **Documents**, choose **Sign PDF**. Review the document, confirm and save the signed copy. The original stays unchanged.
 - **Check a signature.** You can check a PDF offline to see whether its signed content has changed. This does not prove the signer’s identity.
 
-The app is experimental. A listing in the catalog does not mean every service works on your phone. **Signing a document does not submit it.** If you submit an application, save the receipt from the website. If you don’t see a receipt, check the status before trying again.
+The app is experimental. [Published versions](https://github.com/zaguzovmaksim0-hue/workspace-47/releases) may not yet include all these features. A listing in the catalog does not mean every service works on your phone. **Signing a document does not submit it.** If you submit an application, save the receipt from the website. If you don’t see a receipt, check the status before trying again.
 
 ## What do you need?
 

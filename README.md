@@ -15,7 +15,7 @@ Firma documentos PDF y entra en las sedes electrónicas de España con tu certif
 - **Firmar un PDF.** En **Documentos**, elige **Firmar PDF**. Revisa el documento y confirma la firma. Guarda la copia firmada: el original no cambia.
 - **Comprobar una firma.** Puedes revisar sin conexión si ha cambiado el contenido firmado de un PDF. Esta comprobación no acredita la identidad del firmante.
 
-La aplicación está en pruebas. No todos los trámites funcionan desde el móvil, aunque la sede aparezca en el catálogo. **Firmar no es presentar.** Si envías una solicitud, guarda el justificante de la sede. Si no lo ves, consulta el estado del trámite antes de repetirlo.
+La aplicación está en pruebas. Las [versiones publicadas](https://github.com/zaguzovmaksim0-hue/workspace-47/releases) pueden no incluir todavía todas estas funciones. No todos los trámites funcionan desde el móvil, aunque la sede aparezca en el catálogo. **Firmar no es presentar.** Si envías una solicitud, guarda el justificante de la sede. Si no lo ves, consulta el estado del trámite antes de repetirlo.
 
 ## ¿Qué necesitas?
 
