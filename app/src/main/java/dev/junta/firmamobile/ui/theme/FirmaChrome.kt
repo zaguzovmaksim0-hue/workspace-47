@@ -15,16 +15,16 @@ internal object FirmaChrome {
     val touch = 48.dp
     val mark = 38.dp
     val tray = RoundedCornerShape(24.dp)
-    val dock = RoundedCornerShape(26.dp)
-    val tab = RoundedCornerShape(22.dp)
+    val dock = RoundedCornerShape(33.dp)
+    val tab = RoundedCornerShape(26.dp)
 
     val masthead: TextStyle
         @Composable
         @ReadOnlyComposable
         get() = MaterialTheme.typography.titleMedium.copy(
-            fontSize = 17.sp,
+            fontSize = 19.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.4).sp,
+            letterSpacing = (-0.65).sp,
         )
 
     val caption: TextStyle

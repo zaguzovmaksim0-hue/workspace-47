@@ -51,6 +51,7 @@ private const val FACE_SHEEN_ALPHA = 0.18f
 private const val GRAPHITE_SHEEN_ALPHA = 0.07f
 private const val CONTACT_SHADOW_ALPHA = 0.1f
 private const val KEY_DAMPING = 0.72f
+private const val KEY_COMPRESSION = 0.034f
 private const val KEY_SHEEN_FADE = 0.45f
 private const val RECESS_REACH_MIN = 0.02f
 private const val RECESS_REACH_MAX = 0.6f
@@ -108,14 +109,16 @@ internal fun FirmaKey(
     }
     val sunk by animateFloatAsState(
         targetValue = if ((!reduce && pressed) || !enabled) 1f else 0f,
-        animationSpec = if (reduce) snap() else spring(KEY_DAMPING, Spring.StiffnessHigh),
+        animationSpec = if (reduce) snap() else spring(KEY_DAMPING, Spring.StiffnessMedium),
         label = "key-travel",
     )
     val sheen = when (style) {
-        FirmaKeyStyle.ORANGE -> null
+        FirmaKeyStyle.ORANGE -> FACE_SHEEN_ALPHA
         FirmaKeyStyle.GRAPHITE -> GRAPHITE_SHEEN_ALPHA
         FirmaKeyStyle.LIGHT -> FACE_SHEEN_ALPHA
     }
+    val face = if (enabled) colors.face else Firma.recess
+    val top = if (enabled && style == FirmaKeyStyle.ORANGE) Firma.accentTop else face
     Box(
         modifier = modifier
             .then(
@@ -134,9 +137,13 @@ internal fun FirmaKey(
             )
             .keySide(shape, depth, side = colors.depth.takeIf { enabled })
             .padding(bottom = depth)
-            .graphicsLayer { translationY = sunk * depth.toPx() }
+            .graphicsLayer {
+                translationY = sunk * depth.toPx()
+                scaleX = if (enabled && !reduce) 1f - sunk * KEY_COMPRESSION else 1f
+                scaleY = scaleX
+            }
             .firmaFocusRing(shape, Firma.accent, visible = focused)
-            .keyFace(shape, face = if (enabled) colors.face else Firma.recess, sheen = sheen.takeIf { enabled }),
+            .keyFace(shape, Brush.verticalGradient(listOf(top, face)), sheen.takeIf { enabled }),
         contentAlignment = contentAlignment,
         content = content,
     )
@@ -153,7 +160,7 @@ private fun Modifier.keySide(shape: Shape, depth: Dp, side: Color?): Modifier = 
 }
 
 /** The face itself with a soft sheen from the top; the printed content goes on top of it. */
-private fun Modifier.keyFace(shape: Shape, face: Color, sheen: Float?): Modifier = drawWithContent {
+private fun Modifier.keyFace(shape: Shape, face: Brush, sheen: Float?): Modifier = drawWithContent {
     val outline = shape.createOutline(size, layoutDirection, this)
     drawOutline(outline, face)
     if (sheen != null) {

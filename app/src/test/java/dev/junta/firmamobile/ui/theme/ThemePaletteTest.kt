@@ -44,8 +44,8 @@ class ThemePaletteTest {
     @Test
     fun lightFallbackPinsTheDeviceBrandTokens() {
         assertEquals(
-            listOf(0xFFEAE7E1, 0xFFFFFFFF, 0xFF1B1917, 0xFFA83C1C,
-                0xFFAC3F1F, 0xFF8A3015, 0xFF524E48, 0xFFD6D1C8),
+            listOf(0xFFF8F6F2, 0xFFFFFEFA, 0xFF221F23, 0xFFAC390E,
+                0xFFB53F0E, 0xFF883006, 0xFF665F63, 0xFFDED9D5),
             with(JuntaLightPalette) {
                 listOf(paper, paperElevated, ink, teal, tealBright, tealDark, mutedInk, hairline)
             },
@@ -53,7 +53,7 @@ class ThemePaletteTest {
     }
 
     @Test
-    fun creamAndObsidianCardsAndCopperKeysRemainReadableAcrossEveryStop() {
+    fun graphiteCardsAndCopperKeysRemainReadableAcrossEveryStop() {
         for (device in listOf(FirmaDarkColors, FirmaLightColors)) {
             for (stop in listOf(device.card, device.cardMid, device.cardEdge)) {
                 for (ink in listOf(device.cardInk, device.cardMuted)) {
@@ -62,13 +62,20 @@ class ThemePaletteTest {
             }
             assertTrue(themeContrastRatio(device.keyOrangeInk.toArgb().toLong(), device.keyOrange.toArgb().toLong())
                 >= 4.65)
+            assertTrue(themeContrastRatio(device.keyOrangeInk.toArgb().toLong(), device.accentTop.toArgb().toLong())
+                >= 4.65)
+            for (background in listOf(device.surface, device.elevated)) {
+                for (ink in listOf(device.muted, device.secondary, device.accentText)) {
+                    assertTrue(themeContrastRatio(ink.toArgb().toLong(), background.toArgb().toLong()) >= 4.5)
+                }
+            }
             assertTrue(themeContrastRatio(device.statusText.toArgb().toLong(), device.status.toArgb().toLong())
                 >= 4.5)
         }
-        assertEquals(0xFF181A15, JuntaDarkPalette.paper)
-        assertEquals(0xFF20231D.toInt(), FirmaDarkColors.surface.toArgb())
-        assertEquals(0xFF181A15.toInt(), FirmaDarkColors.cardInk.toArgb())
-        assertEquals(0xFF2A2824.toInt(), FirmaLightColors.card.toArgb())
+        assertEquals(0xFF111117, JuntaDarkPalette.paper)
+        assertEquals(0xFF22222C.toInt(), FirmaDarkColors.surface.toArgb())
+        assertEquals(0xFFFFF8EC.toInt(), FirmaDarkColors.cardInk.toArgb())
+        assertEquals(0xFF343337.toInt(), FirmaLightColors.card.toArgb())
     }
 
     @Test

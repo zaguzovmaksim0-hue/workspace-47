@@ -1,5 +1,7 @@
 package dev.junta.firmamobile.ui.shell
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -24,10 +26,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.junta.firmamobile.ui.CertificateUiState
+import dev.junta.firmamobile.ui.JuntaBackdrop
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaPaper
 import dev.junta.firmamobile.ui.theme.juntaFirmaTheme
@@ -125,9 +130,38 @@ private fun ShellFrame(
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     // Never move/recreate the navigation host to hide the chrome. The browser handles its own insets.
     val insets = if (state.browserVisible) Modifier else Modifier.safeDrawingPadding()
-    Column(Modifier.fillMaxSize().background(JuntaPaper).then(insets)) {
-        if (!state.browserVisible && !imeVisible) ShellHeader(state, controls)
-        Box(Modifier.weight(1f).fillMaxSize()) { content() }
-        if (state.showDock(imeVisible)) ShellDock(state.tab, onNavigate)
+    Box(Modifier.fillMaxSize().background(JuntaPaper)) {
+        if (!state.browserVisible) {
+            JuntaBackdrop(
+                modifier = Modifier.matchParentSize(),
+                cool = state.tab == FirmaTab.Documents || state.tab == FirmaTab.Assistant,
+            )
+        }
+        Column(Modifier.fillMaxSize().then(insets)) {
+            if (!state.browserVisible && !imeVisible) ShellHeader(state, controls)
+            Box(Modifier.weight(1f).fillMaxSize().tabArrival(state)) { content() }
+            if (state.showDock(imeVisible)) ShellDock(state.tab, onNavigate)
+        }
+    }
+}
+
+private const val TAB_ARRIVAL_MS = 250
+
+// Move the incoming layer only. Never keep a second navigation host (or a stale browser) alive.
+@Composable
+private fun Modifier.tabArrival(state: FirmaShellState): Modifier {
+    if (LocalReduceMotion.current || state.browserVisible || state.operationActive) return this
+    val offset = remember { Animatable(0f) }
+    var previous by remember { mutableStateOf(state.tab) }
+    LaunchedEffect(state.tab) {
+        val direction = state.tab.compareTo(previous).coerceIn(-1, 1)
+        previous = state.tab
+        if (direction != 0) {
+            offset.snapTo(direction.toFloat())
+            offset.animateTo(0f, tween(TAB_ARRIVAL_MS))
+        }
+    }
+    return graphicsLayer {
+        translationX = offset.value * 22.dp.toPx()
     }
 }

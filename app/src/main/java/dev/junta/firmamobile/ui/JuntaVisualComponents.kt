@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -34,20 +35,20 @@ import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
 
-/** Larger dialog and sheet surfaces retain their original radius. */
-internal val JuntaPanelShape = RoundedCornerShape(22.dp)
+/** Shared dialog and sheet corners. */
+internal val JuntaPanelShape = RoundedCornerShape(28.dp)
 
 /** Ordinary panels and lists use a tighter radius than dialogs. */
-internal val JuntaPlateShape = RoundedCornerShape(16.dp)
+internal val JuntaPlateShape = RoundedCornerShape(22.dp)
 
 /** Fields, keys and compact surfaces use the key radius of the device. */
-internal val JuntaFieldShape = RoundedCornerShape(14.dp)
+internal val JuntaFieldShape = RoundedCornerShape(18.dp)
 
 /** Wide keys: the main action and the light secondary key. */
-internal val FirmaWideKeyShape = RoundedCornerShape(14.dp)
+internal val FirmaWideKeyShape = RoundedCornerShape(20.dp)
 
 /**
- * A flat plate screwed onto the body: a slightly lighter surface with a hairline edge.
+ * A raised surface on the warm paper or night background.
  * Unpadded plates let an edge-to-edge tappable surface own the whole plate.
  */
 @Suppress("FunctionNaming") // Compose UI naming convention.
@@ -63,6 +64,7 @@ internal fun JuntaElevatedPanel(
         modifier = modifier
             .fillMaxWidth()
             .testTag(testTag)
+            .shadow(3.dp, JuntaPlateShape, clip = false)
             .clip(JuntaPlateShape)
             .background(JuntaPaperElevated)
             .border(1.dp, JuntaHairline, JuntaPlateShape)
@@ -94,7 +96,7 @@ internal fun JuntaPrimaryButton(
         modifier = modifier,
         enabled = enabled,
         iconRes = iconRes,
-        depth = 4.dp,
+        depth = 2.dp,
         minHeight = 56.dp,
     )
 }
@@ -118,7 +120,7 @@ internal fun JuntaMainKey(
         style = FirmaKeyStyle.ORANGE,
         shape = MainKeyShape,
         modifier = modifier.fillMaxWidth(),
-        depth = 5.dp,
+        depth = 2.dp,
         enabled = enabled,
     ) {
         Row(
@@ -133,8 +135,8 @@ internal fun JuntaMainKey(
                 modifier = Modifier.weight(1f),
                 color = ink,
                 style = MaterialTheme.typography.titleLarge,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
             )
             Spacer(modifier = Modifier.width(12.dp))
             Icon(
@@ -147,7 +149,7 @@ internal fun JuntaMainKey(
     }
 }
 
-private val MainKeyShape = RoundedCornerShape(16.dp)
+private val MainKeyShape = RoundedCornerShape(20.dp)
 
 /** Quieter light key for secondary actions. */
 @Suppress("FunctionNaming") // Compose UI naming convention.
@@ -166,7 +168,7 @@ internal fun JuntaOutlinedAction(
         modifier = modifier,
         enabled = enabled,
         iconRes = iconRes,
-        depth = 3.dp,
+        depth = 1.dp,
         minHeight = 48.dp,
     )
 }
@@ -214,7 +216,7 @@ private fun FirmaWideKey(
                 color = ink,
                 style = MaterialTheme.typography.labelLarge,
                 fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
             )
         }
