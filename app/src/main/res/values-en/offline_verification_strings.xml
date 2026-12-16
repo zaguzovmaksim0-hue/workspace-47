@@ -15,7 +15,7 @@
     <string name="offline_verification_verify">Verify</string>
     <string name="offline_verification_close">Close</string>
     <string name="offline_verification_cancel">Cancel and clear selection</string>
-    <string name="offline_verification_progress">Checking the signature…</string>
+    <string name="offline_verification_progress">Checking integrity…</string>
     <string name="offline_verification_cancellation_note">Cancelling discards the result. The check may take a while to stop. Once it stops, the app clears the temporary data and you can start another check.</string>
     <string name="offline_verification_verified">The signature matches the signed content. This does not mean the certificate is valid or trusted.</string>
     <string name="offline_verification_signer_count">Signatures matching the signed content: %1$d</string>

@@ -15,7 +15,7 @@
     <string name="offline_verification_verify">Egiaztatu</string>
     <string name="offline_verification_close">Itxi</string>
     <string name="offline_verification_cancel">Utzi eta hautapena ezabatu</string>
-    <string name="offline_verification_progress">Sinadura egiaztatzen…</string>
+    <string name="offline_verification_progress">Osotasuna egiaztatzen…</string>
     <string name="offline_verification_cancellation_note">Bertan behera uzten baduzu, emaitza baztertuko da. Baliteke egiaztapena berehala ez gelditzea. Amaitzean, aldi baterako datuak ezabatuko dira eta beste egiaztapen bat hasi ahalko duzu.</string>
     <string name="offline_verification_verified">Sinadura bat dator sinatutako edukiarekin. Horrek ez du bermatzen ziurtagiria baliozkoa edo fidagarria denik.</string>
     <string name="offline_verification_signer_count">Sinatutako edukiarekin bat datozen sinadurak: %1$d</string>

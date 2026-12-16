@@ -15,7 +15,7 @@
     <string name="offline_verification_verify">Verificar</string>
     <string name="offline_verification_close">Cerrar</string>
     <string name="offline_verification_cancel">Cancelar y borrar selección</string>
-    <string name="offline_verification_progress">Revisando la firma…</string>
+    <string name="offline_verification_progress">Comprobando integridad…</string>
     <string name="offline_verification_cancellation_note">Si cancelas, se descarta el resultado. La comprobación puede tardar en detenerse. Cuando termine, se borrarán los datos temporales y podrás empezar otra.</string>
     <string name="offline_verification_verified">La firma coincide con el contenido firmado. Esto no garantiza que el certificado sea válido ni de confianza.</string>
     <string name="offline_verification_signer_count">Firmas que coinciden con el contenido firmado: %1$d</string>
