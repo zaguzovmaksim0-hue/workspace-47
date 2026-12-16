@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave17_signer_local_checked">Revision integrity checked locally</string>
-    <string name="wave17_signer_local_not_verified">Revision integrity not verified locally</string>
+    <string name="wave17_signer_local_checked">This device confirmed that the signature matches the signed version</string>
+    <string name="wave17_signer_local_not_verified">This device could not confirm that the signature matches the signed version</string>
     <string name="wave17_signer_later_changes">Changes after this signature</string>
     <string name="wave17_signer_expanded">Expanded</string>
     <string name="wave17_signer_collapsed">Collapsed</string>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="wave22_client_auth_owner">Titularra: %1$s</string>
-    <string name="wave22_client_auth_session">Berretsiz gero, zerbitzari honetarako hautaketa gehienez 10 minutuz gorde daiteke.</string>
+    <string name="wave22_client_auth_session">Berretsiz gero, aplikazioak gehienez 10 minutuz gorde dezake zerbitzari honetan identifikatzeko eman duzun baimena.</string>
 </resources>

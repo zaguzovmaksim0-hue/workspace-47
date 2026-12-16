@@ -2,7 +2,7 @@
 <resources>
     <string name="wave14_status_checked">Reviewed; not yet tested on the portal</string>
     <string name="wave14_status_trial">Still being tested</string>
-    <string name="wave14_status_browse">For browsing; signing has not been checked</string>
+    <string name="wave14_status_browse">Browsing only. Signing has not been tested.</string>
     <string name="wave14_status_sign_fuerteventura">Sign an application with the Fuerteventura Island Council</string>
     <string name="wave14_status_sign_gran_canaria">Sign an application with the Gran Canaria Island Council</string>
     <string name="wave14_status_sign_mineco">Sign a general application to the Ministry of Economy, Trade and Business</string>

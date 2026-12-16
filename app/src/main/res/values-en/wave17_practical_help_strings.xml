@@ -7,8 +7,8 @@
     <string name="wave17_help_autofirma_title">AutoFirma and returning to the portal</string>
     <string name="wave17_help_autofirma_body">If the portal starts an AutoFirma signing request, review it before accepting. Afterwards, return to the portal and check whether the procedure is complete. A successful signature alone does not guarantee that your application has been registered.</string>
     <string name="wave17_help_receipts_title">Finding saved receipts</string>
-    <string name="wave17_help_receipts_body">When saving a PDF or receipt through the Android file picker, you choose its name and location. Look in that folder using the Files app; it may be in Downloads if you chose that folder. Keep the filing receipt with its date and registration number, if included.</string>
+    <string name="wave17_help_receipts_body">When you save a PDF or receipt, Android lets you choose the file name and folder. Open the Files app and look in the folder you chose, such as Downloads. Keep the filing receipt with its date and registration number, if included.</string>
     <string name="wave17_help_offline_title">Offline verification</string>
-    <string name="wave17_help_offline_body">A local check can verify the integrity of a supported signature and show certificate information. Offline it cannot confirm revocation status or trust according to current official lists. If you need that confirmation, consult an official service.</string>
-    <string name="wave17_help_disclaimer">Firma Mobile is a local tool, not a government agency. Compatibility and acceptance depend on the portal and procedure.</string>
+    <string name="wave17_help_offline_body">For supported signatures, your phone can check that the signature matches the signed content and show the certificate details. Use an official service to check whether the certificate has been revoked or is trusted under current official lists. The app does not check this offline.</string>
+    <string name="wave17_help_disclaimer">Firma Mobile is an app that runs on your device, not a government agency. Whether the app works and your signature is accepted depends on the portal and the service you use.</string>
 </resources>

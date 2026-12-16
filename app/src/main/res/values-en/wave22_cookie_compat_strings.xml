@@ -1,7 +1,7 @@
 <resources>
-    <string name="wave22_cookie_purpose">Helps you sign in with Cl@ve or another identity provider when the portal needs third-party cookies.</string>
+    <string name="wave22_cookie_purpose">Helps you sign in with Cl@ve or another sign-in service when the portal needs cookies from other sites.</string>
     <string name="wave22_cookie_effect">Allows these cookies for this session. Turning the option off or clearing the session deletes all app cookies, including remembered sign-ins. You may need to sign in to other portals again.</string>
     <string name="wave22_cookie_more">More information</string>
     <string name="wave22_cookie_less">Less information</string>
-    <string name="wave22_cookie_details">These cookies may track your activity across sites. Sign-in windows in this session may use them; certificate use still requires confirmation. All cookies are also deleted when you close the session, switch portals or leave the app without an authorised return. Deletion does not necessarily sign you out online.</string>
+    <string name="wave22_cookie_details">These cookies may track your activity across sites. Sign-in windows can use them during this session. You still need to confirm use of your certificate. All cookies are also deleted when you close the session, switch portals or leave the app unless it has authorised a return to this session. You may still be signed in online after cookies are deleted.</string>
 </resources>

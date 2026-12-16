@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave21_catalog_personal_scope">Els teus llocs desats i recents inclouen totes les regions.</string>
+    <string name="wave21_catalog_personal_scope">El filtre de regió no s’aplica als llocs desats ni als recents.</string>
     <string name="wave21_catalog_no_favorites">Encara no tens preferits</string>
     <string name="wave21_catalog_no_favorites_hint">Marca un lloc amb l’estrella per desar-lo aquí.</string>
     <string name="wave21_catalog_no_recents">Encara no tens llocs recents</string>

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave13_upload_too_many">Heu seleccionat massa fitxers. Seleccioneu-ne com a màxim %1$d.</string>
-    <string name="wave13_upload_unreadable">No es pot llegir el fitxer seleccionat. Deseu-ne una còpia al dispositiu i seleccioneu aquesta còpia.</string>
-    <string name="wave13_upload_unsupported">No es poden seleccionar fitxers d’aquesta manera. Mireu si el portal ofereix una altra opció per adjuntar un fitxer.</string>
-    <string name="wave13_upload_picker_unavailable">No s’ha pogut obrir el selector de fitxers. Comproveu que l’aplicació de fitxers del dispositiu estigui disponible i torneu-ho a provar.</string>
-    <string name="wave13_upload_busy">Ja hi ha una selecció de fitxers oberta. Acabeu-la o cancel·leu-la abans de començar-ne una altra.</string>
+    <string name="wave13_upload_too_many">Has triat massa fitxers. Tria’n com a màxim %1$d.</string>
+    <string name="wave13_upload_unreadable">No es pot llegir el fitxer. Desa’n una còpia al mòbil i tria-la.</string>
+    <string name="wave13_upload_unsupported">No pots triar fitxers així. Mira si el portal ofereix una altra manera d’adjuntar-los.</string>
+    <string name="wave13_upload_picker_unavailable">No s’ha pogut obrir la finestra per triar fitxers. Comprova que pots obrir l’aplicació de fitxers i torna-ho a provar.</string>
+    <string name="wave13_upload_busy">Ja hi ha una finestra oberta per triar fitxers. Acaba o cancel·la la selecció abans d’obrir-ne una altra.</string>
 </resources>

@@ -3,6 +3,6 @@
     <string name="wave18_clear_scope_host">Sitio actual: %1$s</string>
     <string name="wave18_clear_scope_unknown">Sitio actual: enderezo non dispoñible</string>
     <string name="wave18_clear_scope_all">Todos os sitios e sesións web desta aplicación</string>
-    <string name="wave18_clear_scope_shared">Tentarase limpar os datos do portal asociado ao perfil e as cookies temporais doutros sitios.</string>
-    <string name="wave18_clear_scope_local_limit">A limpeza é local; non garante o peche da sesión nin a eliminación de datos no servidor.</string>
+    <string name="wave18_clear_scope_shared">A aplicación tentará borrar os datos do portal deste perfil e as cookies temporais doutros sitios.</string>
+    <string name="wave18_clear_scope_local_limit">Isto só borra datos deste dispositivo. A sesión pode seguir aberta no portal e o portal pode conservar os teus datos.</string>
 </resources>

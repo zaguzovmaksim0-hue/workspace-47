@@ -3,5 +3,5 @@
     <string name="wave22_cookie_effect">Permite esas cookies durante esta sesión. Al desactivar la opción o borrar la sesión, se borran todas las cookies de la aplicación, incluso las de accesos recordados. Puede que tengas que volver a iniciar sesión en otros portales.</string>
     <string name="wave22_cookie_more">Más información</string>
     <string name="wave22_cookie_less">Menos información</string>
-    <string name="wave22_cookie_details">Estas cookies pueden seguir tu actividad entre sitios. Las ventanas de acceso de esta sesión pueden usarlas; el certificado sigue requiriendo confirmación. También se borran todas las cookies al cerrar la sesión, cambiar de portal o salir de la aplicación sin un retorno autorizado. El borrado no cierra necesariamente tus sesiones en Internet.</string>
+    <string name="wave22_cookie_details">Estas cookies pueden seguir tu actividad entre sitios. Las ventanas que se abran para iniciar sesión pueden usarlas. Aún tendrás que confirmar el uso del certificado. También se borran todas las cookies al cerrar la sesión, cambiar de portal o salir de la aplicación sin que esta haya autorizado la vuelta al trámite. Aunque se borren, tus sesiones pueden seguir abiertas en Internet.</string>
 </resources>

@@ -2,7 +2,7 @@
 <resources>
     <string name="wave14_status_checked">Revisat; falta provar-ho al portal</string>
     <string name="wave14_status_trial">En proves</string>
-    <string name="wave14_status_browse">Per a consultes; signatura no comprovada</string>
+    <string name="wave14_status_browse">Només consultes. No s’ha provat si es pot signar.</string>
     <string name="wave14_status_sign_fuerteventura">Signar una sol·licitud al Cabildo de Fuerteventura</string>
     <string name="wave14_status_sign_gran_canaria">Signar una sol·licitud al Cabildo de Gran Canaria</string>
     <string name="wave14_status_sign_mineco">Signar una sol·licitud general al Ministeri d’Economia, Comerç i Empresa</string>

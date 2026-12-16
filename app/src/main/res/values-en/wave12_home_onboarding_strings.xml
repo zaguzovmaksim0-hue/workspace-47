@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="home_onboarding_export">Use the password you chose when you exported the copy with your private key.</string>
+    <string name="home_onboarding_export">The copy must include your private key, which you use to sign. You’ll need the password you chose when you exported the copy.</string>
     <string name="home_onboarding_browse">Without a certificate, you can visit public pages or sign in with Cl@ve if the site offers it.</string>
     <string name="home_recovery_password">Try the password you chose when exporting this file, not your Cl@ve password.</string>
     <string name="home_recovery_export">On the device where you use the certificate, export just that certificate with its private key.</string>

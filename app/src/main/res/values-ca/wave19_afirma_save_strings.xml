@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="wave19_save_return">Torna al portal</string>
-    <string name="wave19_save_location">Destinació local: triaràs la ubicació quan continuïs.</string>
-    <string name="wave19_save_working">S’està processant el desament i la seva notificació. Espera un moment.</string>
+    <string name="wave19_save_location">Quan continuïs, triaràs on vols desar el fitxer.</string>
+    <string name="wave19_save_working">Espera mentre l’aplicació desa el fitxer i, si cal, avisa el portal.</string>
     <string name="wave19_save_show_details">Mostra els detalls tècnics</string>
     <string name="wave19_save_hide_details">Amaga els detalls tècnics</string>
-    <string name="wave19_save_local_heading">Desament local</string>
+    <string name="wave19_save_local_heading">Desament del fitxer</string>
     <string name="wave19_save_portal_heading">Notificació al portal</string>
     <string name="wave19_save_next_step">Torna al portal i comprova l’estat del tràmit abans de repetir l’operació.</string>
     <string name="wave19_save_saved">El fitxer s’ha desat a la ubicació triada.</string>
-    <string name="wave19_save_not_sent">No s’ha iniciat l’enviament de l’estat del desament.</string>
-    <string name="wave19_save_uncertain">No es pot confirmar el lliurament de l’estat del desament al portal.</string>
-    <string name="wave19_save_no_reply">No s’ha indicat cap servidor de resposta per a aquest desament. No es confirma la recepció pel portal.</string>
-    <string name="wave19_save_unknown">No s’ha pogut confirmar el desament. Si has triat una ubicació, pot contenir un fitxer buit o incomplet. No s’ha suprimit cap fitxer ni es repetirà automàticament.</string>
+    <string name="wave19_save_not_sent">No s’ha arribat a enviar l’avís al portal.</string>
+    <string name="wave19_save_uncertain">No se sap si el portal ha rebut l’avís sobre el desament.</string>
+    <string name="wave19_save_no_reply">La sol·licitud no indica on enviar l’avís sobre el desament. No es pot confirmar que el portal l’hagi rebut.</string>
+    <string name="wave19_save_unknown">No se sap si s’ha desat el fitxer. Si has triat una carpeta, pot contenir un fitxer buit o incomplet. No s’ha esborrat cap fitxer. L’aplicació no ho tornarà a provar automàticament.</string>
     <string name="wave19_save_saved_name">Fitxer desat: %1$s</string>
 </resources>

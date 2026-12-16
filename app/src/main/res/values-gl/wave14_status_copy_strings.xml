@@ -2,7 +2,7 @@
 <resources>
     <string name="wave14_status_checked">Revisado; falta probalo no portal</string>
     <string name="wave14_status_trial">En probas</string>
-    <string name="wave14_status_browse">Para consultas; sinatura sen comprobar</string>
+    <string name="wave14_status_browse">Só consultas. Non se probou se se pode asinar.</string>
     <string name="wave14_status_sign_fuerteventura">Asinar unha solicitude no Cabido de Fuerteventura</string>
     <string name="wave14_status_sign_gran_canaria">Asinar unha solicitude no Cabido de Gran Canaria</string>
     <string name="wave14_status_sign_mineco">Asinar unha solicitude xeral ante o Ministerio de Economía, Comercio e Empresa</string>

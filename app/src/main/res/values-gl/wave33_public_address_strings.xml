@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wave33_public_address_error">Usa un enderezo público HTTPS (https://).</string>
+    <string name="wave33_public_address_error">Copia o enderezo dun sitio web público que use HTTPS (https://).</string>
 </resources>
