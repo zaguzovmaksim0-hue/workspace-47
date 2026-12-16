@@ -1,5 +1,7 @@
 # Junta Firma Mobile — especificación del producto
 
+> **Documento interno de diseño.** El nombre y el alcance iniciales están desactualizados. Para usar Firma Mobile, consulta la [guía de instalación](instalacion.md).
+
 Fecha de la especificación: 2026-07-11
 Estado: diseño aprobado; la implementación y el E2E aún no están validados
 
