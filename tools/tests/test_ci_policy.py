@@ -396,12 +396,13 @@ class CiPolicyTest(unittest.TestCase):
 
     def test_gitleaks_ignore_contains_only_reviewed_historical_findings(self) -> None:
         source = self.read(GITLEAKS_IGNORE)
-        entries = {
+        entries = [
             line.strip()
             for line in source.splitlines()
             if line.strip() and not line.lstrip().startswith("#")
-        }
-        self.assertEqual(EXPECTED_GITLEAKS_IGNORES, entries)
+        ]
+        self.assertEqual(EXPECTED_GITLEAKS_IGNORES, set(entries))
+        self.assertEqual(len(entries), len(set(entries)), "duplicate gitleaks ignore")
 
     def test_artifact_scripts_are_fail_closed(self) -> None:
         apk = self.read(VERIFY_APKS)

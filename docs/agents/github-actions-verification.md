@@ -66,26 +66,24 @@ on every build to work around a network failure.
 The current CI/security workflows provide the broad candidate gate:
 
 - **Android unit, lint, APK** (required aggregate)
-  - independent `android-debug`, `android-qa`, `android-optimized` (25 minutes each) and `android-release` (35 minutes) jobs run in parallel; the existing required check succeeds only if all four succeed
-  - Each variant retains its full unit suite. The four Android jobs keep the 4 GiB Gradle heap and 2 GiB per test JVM. Only GitHub-hosted runners with at least four available CPUs and 12 GiB of memory may use two test JVMs. Smaller or unknown environments stay at one; release unit tests still finish before release lint/assembly.
-  - a failure, cancellation or skipped prerequisite fails the aggregate; no test result is converted into a skip or retry
+  - `android-scope` defaults to full verification. Only a PR diff proven safe by the base commit's policy may select `non-android`. The aggregate requires a successful classifier and all six downstream jobs to succeed for full scope, or all six to be skipped for a non-Android PR. Mixed results, cancellations and unknown scope fail.
+  - `android-debug`, `android-qa`, `android-optimized`, `android-qa-apks`, `android-release-unit` and `android-release` run in parallel. Release unit tests are independent of release lint, shrinking and assembly.
+  - Release runs the full unit suite. On PRs only, `scripts/ci/pr-variant-tests.sh` can select variant-sensitive tests for Debug, QA and Optimized instead of repeating common cases. Unreviewed overlays require full suites. Push, schedule and dispatch run all four full suites.
+  - Test workers have 2 GiB each. Only GitHub-hosted runners with at least four available CPUs and 12 GiB of memory may use two test JVMs. Smaller or unknown environments stay at one.
   - `verifyResolvedCoreVersion`
   - `verifyPortableAapt2Configuration`
   - `testDebugUnitTest`
   - `testQaUnitTest`
   - `testOptimizedUnitTest`
-  - `lintDebug`
-  - `lintQa`
-  - `lintOptimized`
-  - `assembleDebug`
-  - `assembleQa`
-  - `assembleQaAndroidTest`
+  - `testReleaseUnitTest`
+  - `lintDebug`, `lintQa`, `lintOptimized`, `lintRelease`
+  - `assembleDebug`, `assembleQa`, `assembleQaAndroidTest`, `assembleOptimized`, `assembleRelease`
   - Android artifact verification
   - release-signing fail-closed verification
 - **Android emulator instrumentation (nightly or explicit manual opt-in)**
   - API 36 x86_64 emulator on a standard GitHub-hosted Ubuntu runner
-  - `connectedQaAndroidTest` runs the full synthetic selection across twelve AndroidJUnitRunner shards on separate API 36 devices. The aggregate check requires every shard to pass.
-  - Manual feature-branch runs keep all twelve builds and tests independent. Only shard 0 can write the branch-local Gradle cache; the other shards can restore compatible entries from this job or the default branch. The default branch continues to refresh every matrix entry.
+  - `android-qa-apks` shares a single verified QA APK and test APK pair from this run. Each of twelve shards checks the artifact digest, the 40-digit hexadecimal `VERIFY_REF` against `SOURCE_COMMIT.txt`, and the exact checksum manifest for both APKs before starting the emulator.
+  - `scripts/run-android-instrumentation-ci.sh` installs those APKs and runs the synthetic selection via AndroidJUnitRunner on each device. Shards do not rebuild APKs or use a Gradle cache. The aggregate requires every shard to pass.
   - A successful shard must also produce a consistent QA XML report with at least one executed test. The step summary shows executed/skipped counts and timings summed from individual cases, not wall-clock runtime. XML and text diagnostics are kept for every shard; non-successful shards also retain the emulator screenshots.
   - Runs nightly at 02:23 UTC on the default branch, or when manually dispatched with `run_instrumentation: true`; skipped on ordinary PRs and pushes. This is not part of the default no-E2E gate. Scheduled and manual runs use separate concurrency groups from push verification so they cannot cancel its exact-SHA evidence. GitHub schedules can be delayed and run only after this configuration reaches the default branch.
   - synthetic/local instrumentation only; no real user certificate or administrative submission

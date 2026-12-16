@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ux_w11_02_pdf_format">CAdES sinadura aparteko fitxategi batean (.csig) sortzen da. Jatorrizko PDFa ez da aldatzen. Gorde ezazu sinadura egiaztatu ahal izateko.</string>
+    <string name="ux_w11_02_pdf_format">Sinadura aparteko fitxategi batean (.csig) sortzen da. Jatorrizko PDFa ez da aldatzen. Gorde ezazu sinadura egiaztatu ahal izateko.</string>
     <string name="ux_w11_02_save_again">Gorde berriro</string>
     <string name="ux_w11_02_save_failed">Ezin izan da gorde. Baliteke fitxategi osatugabe bat geratzea. Beste kokaleku bat aukera dezakezu.</string>
     <string name="ux_w11_02_share">Partekatu sinadura</string>

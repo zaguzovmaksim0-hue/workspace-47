@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="native_cades_provided_hash_notice">La seu ha enviat una empremta digital (%1$s), no el document original. Signaràs aquesta empremta sense tornar-la a calcular. L’aplicació no pot comprovar a quin document correspon. Revisa el tràmit a la seu abans de confirmar. La signatura CAdES no inclourà el document.</string>
+    <string name="native_cades_provided_hash_notice">La seu ha enviat una empremta digital (%1$s), no el document original. Signaràs aquesta empremta sense tornar-la a calcular. L’aplicació no pot comprovar a quin document correspon. Revisa el tràmit a la seu abans de confirmar. La signatura no inclourà el document.</string>
     <string name="native_cades_provided_hash_batch">Documents dels quals només s’ha rebut l’empremta digital calculada per la seu: %1$d. Sense els originals no se’n pot comprovar el contingut. La resta es processen com de costum.</string>
     <string name="native_cades_provided_hash_size">Empremta rebuda: %1$d bytes; mida del document original desconeguda.</string>
     <string name="native_cades_received_hash_fingerprint">Empremta digital (SHA-256) de les dades rebudes, no del document original: %1$s</string>

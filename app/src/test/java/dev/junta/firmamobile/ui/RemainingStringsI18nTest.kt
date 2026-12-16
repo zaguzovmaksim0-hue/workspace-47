@@ -80,7 +80,7 @@ class RemainingStringsI18nTest {
                     NativeMultiPhaseFormat.TRIPHASE -> "CAdEStri · Con servicio de firma"
                     NativeMultiPhaseFormat.LOCAL_BATCH -> "Lote en este dispositivo"
                     NativeMultiPhaseFormat.REMOTE_BATCH -> "Lote con servicio de firma"
-                    NativeMultiPhaseFormat.LOCAL_CADES_COSIGN_BATCH -> "Lote en este dispositivo · Añadir otra firma CAdES"
+                    NativeMultiPhaseFormat.LOCAL_CADES_COSIGN_BATCH -> "Lote en este dispositivo · Añadir otra firma"
                 }, format)
             }
             rule.onNodeWithTag("batch").assertTextEquals(batch)

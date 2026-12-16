@@ -113,8 +113,13 @@ class NightlyInstrumentationTest(unittest.TestCase):
                 path.write_text(expected_sha + "\n" if path.suffix == ".txt" else path.name)
 
             def run(script, verify_ref=expected_sha):
+                env = os.environ.copy()
+                if verify_ref is None:
+                    env.pop("VERIFY_REF", None)
+                else:
+                    env["VERIFY_REF"] = verify_ref
                 return subprocess.run(["bash", "-c", script], cwd=root, timeout=5,
-                                      env=dict(os.environ, VERIFY_REF=verify_ref), capture_output=True)
+                                      env=env, capture_output=True)
 
             self.assertEqual(0, run(stage).returncode)
             pair = root / "ci-apks"
@@ -123,7 +128,18 @@ class NightlyInstrumentationTest(unittest.TestCase):
             # A valid, intact pair from a different commit must still fail.
             self.assertEqual(0, run("cd ci-apks && sha256sum --check --strict SHA256SUMS").returncode)
             self.assertEqual(0, run(verify).returncode)
-            self.assertNotEqual(0, run(verify, different_sha).returncode)
+            mismatch = run(verify, different_sha)
+            self.assertNotEqual(0, mismatch.returncode)
+            self.assertIn(b"SOURCE_COMMIT.txt", mismatch.stderr + mismatch.stdout)
+            # Even a matching provenance file cannot make a missing or malformed ref valid.
+            source = pair / "SOURCE_COMMIT.txt"
+            for ref in (None, "", "a" * 39, "a" * 41, "g" * 40, "a" * 39 + "\n"):
+                with self.subTest(verify_ref=ref):
+                    source.write_text((ref or "") + "\n")
+                    invalid = run(verify, ref)
+                    self.assertNotEqual(0, invalid.returncode)
+                    self.assertIn(b"VERIFY_REF must be", invalid.stderr)
+            source.write_text(expected_sha + "\n")
             self.assertEqual(0, run(verify, expected_sha).returncode)
             for name in names:
                 path = pair / name

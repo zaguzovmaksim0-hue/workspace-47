@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ux_w11_02_pdf_format">A sinatura CAdES créase nun ficheiro á parte (.csig). O PDF orixinal non cambia. Consérvao para poder comprobar a sinatura.</string>
+    <string name="ux_w11_02_pdf_format">A sinatura créase nun ficheiro á parte (.csig). O PDF orixinal non cambia. Consérvao para poder comprobar a sinatura.</string>
     <string name="ux_w11_02_save_again">Gardar de novo</string>
     <string name="ux_w11_02_save_failed">Non se puido gardar. Escolle outro destino; podería quedar un ficheiro incompleto.</string>
     <string name="ux_w11_02_share">Compartir sinatura</string>

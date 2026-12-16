@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="native_cades_cosign_action">Gehitu nire sinadura dagoeneko sinatutako dokumentuari</string>
-    <string name="native_cades_cosign_notice">Aplikazioak aurreko sinadurak egiaztatu eta gordeko ditu. CAdES fitxategiak jatorrizkoa ez badakar, egiaztatutako aztarna digital bera sinatuko duzu. Kasu horretan, aplikazioak ez du dokumentua irakurri edo egiaztatuko. Ez da egiaztatzen aurreko ziurtagiriak fidagarriak diren edo ezeztatu diren.</string>
+    <string name="native_cades_cosign_notice">Aplikazioak aurreko sinadurak egiaztatu eta gordeko ditu. Sinadura-fitxategiak jatorrizkoa ez badakar, egiaztatutako aztarna digital bera sinatuko duzu. Kasu horretan, aplikazioak ez du dokumentua irakurri edo egiaztatuko. Ez da egiaztatzen aurreko ziurtagiriak fidagarriak diren edo ezeztatu diren.</string>
 </resources>

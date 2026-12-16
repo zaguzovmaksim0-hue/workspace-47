@@ -37,7 +37,7 @@
     <string name="error_multiple_private_keys">El fitxer conté més d’una clau privada.</string>
     <string name="certificate_entry_choose_title">Tria el certificat de %1$s</string>
     <string name="certificate_entry_cancel">Cancel·la l’elecció</string>
-    <string name="error_certificate_not_x509">El certificat no té un format X.509 compatible.</string>
+    <string name="error_certificate_not_x509">L’aplicació no admet aquest format de certificat.</string>
     <string name="error_unsupported_key_type">Només s’admeten certificats amb claus RSA, P-256 o P-384.</string>
     <string name="error_certificate_expired">El certificat ha caducat.</string>
     <string name="error_certificate_not_yet_valid">El certificat encara no és vàlid.</string>
@@ -313,7 +313,7 @@
     <string name="local_signing_unlock">Desbloqueja un certificat per signar el teu fitxer.</string>
     <string name="local_signing_unnamed">fitxer</string>
     <string name="local_signing_name">Fitxer: %1$s</string>
-    <string name="local_signing_scope">Aquest dispositiu crea la signatura CAdES en un fitxer a part, sense serveis de signatura ni segell de temps. Conserva la signatura i l’original. Mida màxima de l’original: 512 KiB.</string>
+    <string name="local_signing_scope">Aquest dispositiu crea la signatura en un fitxer a part, sense serveis de signatura ni segell de temps. Conserva la signatura i l’original. Mida màxima de l’original: 512 KiB.</string>
     <string name="local_signing_loading">Llegint el fitxer…</string>
     <string name="local_signing_signing">Signant i comprovant la signatura…</string>
     <string name="local_signing_ready">Signatura comprovada amb el fitxer original. Tria on desar-la. No s’ha comprovat si el certificat és de confiança ni si s’ha anul·lat.</string>
@@ -346,7 +346,7 @@
     <string name="certificate_default_name">Certificat sense nom</string>
     <string name="native_format_batch_local">Lot en aquest dispositiu</string>
     <string name="native_format_batch_remote">Lot amb servei de signatura</string>
-    <string name="native_format_batch_local_cades_cosign">Lot en aquest dispositiu · Afegeix una altra signatura CAdES</string>
+    <string name="native_format_batch_local_cades_cosign">Lot en aquest dispositiu · Afegeix una altra signatura</string>
     <string name="native_format_triphase">%1$s · Amb servei de signatura</string>
     <plurals name="signing_batch_operation_description">
         <item quantity="one">Signatura per lots (%1$d document)</item>
