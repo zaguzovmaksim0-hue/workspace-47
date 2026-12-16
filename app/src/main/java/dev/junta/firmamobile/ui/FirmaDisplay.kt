@@ -2,11 +2,6 @@ package dev.junta.firmamobile.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -17,13 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,10 +46,11 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.certificate.CertificateSummary
 import dev.junta.firmamobile.certificate.CertificateValidityPresentation
 import dev.junta.firmamobile.certificate.CertificateValidityStatus
+import dev.junta.firmamobile.ui.shell.LocalReduceMotion
 import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 internal val FirmaDisplayShape = RoundedCornerShape(16.dp)
@@ -62,8 +59,6 @@ private val SegmentGap = 3.dp
 private val SegmentHeight = 17.dp
 private val InlineFactsWidth = 300.dp
 private const val GAUGE_SWEEP_MILLIS = 760
-private const val SCAN_MILLIS = 1_100
-private const val SCAN_WIDTH = 5
 private const val FUTURE_ALPHA = 0.94f
 private const val WIDE_DIGITS = 4
 private const val COMPACT_MIN_DAYS = 60
@@ -201,9 +196,11 @@ private fun ValidityGauge(
     showScaleLabels: Boolean,
     presentation: HomeLocalePresentation,
 ) {
-    val sweep = remember(summary) { Animatable(0f) }
-    LaunchedEffect(summary) {
-        sweep.animateTo(1f, tween(durationMillis = GAUGE_SWEEP_MILLIS, easing = FastOutSlowInEasing))
+    val reduce = LocalReduceMotion.current
+    val sweep = remember(summary) { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(summary, reduce) {
+        if (reduce) sweep.snapTo(1f)
+        else sweep.animateTo(1f, tween(durationMillis = GAUGE_SWEEP_MILLIS, easing = FastOutSlowInEasing))
     }
     val locale = presentation.locale
     val expired = validity.status == CertificateValidityStatus.EXPIRED
@@ -212,7 +209,7 @@ private fun ValidityGauge(
     val lit = Firma.displayText
     Spacer(modifier = Modifier.height(6.dp))
     Canvas(modifier = Modifier.fillMaxWidth().height(SegmentHeight)) {
-        drawSegments(validity.segmentIndex, sweep.value, off, accent, lit)
+        drawSegments(validity.segmentIndex, if (reduce) 1f else sweep.value, off, accent, lit)
     }
     if (showScaleLabels) {
         Spacer(modifier = Modifier.height(6.dp))
@@ -311,49 +308,18 @@ private fun DrawScope.drawSegments(todayIndex: Int?, boot: Float, off: Color, ac
     }
 }
 
-/** Busy display while the certificate is being checked: a lit window scanning along the strip. */
-@Suppress("FunctionNaming")
 @Composable
 internal fun FirmaBusyDisplay(text: String, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "display-scan")
-    val scan by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(SCAN_MILLIS, easing = LinearEasing), RepeatMode.Reverse),
-        label = "display-scan-position",
-    )
-    val off = Firma.displayOff
-    val lit = Firma.displayText
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .firmaDisplay(FirmaDisplayShape)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+    Row(
+        modifier.fillMaxWidth().padding(vertical = 14.dp).semantics(mergeDescendants = true) {
+            liveRegion = LiveRegionMode.Polite
+        },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FirmaLed(FirmaLedState.BUSY)
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = text,
-                color = Firma.displayText,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
+        if (!LocalReduceMotion.current) {
+            CircularProgressIndicator(Modifier.size(22.dp), color = Firma.accentText, strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
         }
-        Spacer(modifier = Modifier.height(14.dp))
-        Canvas(modifier = Modifier.fillMaxWidth().height(SegmentHeight)) {
-            val gap = SegmentGap.toPx()
-            val cell = (size.width - gap * (SEGMENTS - 1)) / SEGMENTS
-            val head = scan * (SEGMENTS - SCAN_WIDTH)
-            for (index in 0 until SEGMENTS) {
-                val inside = index >= floor(head) && index < floor(head) + SCAN_WIDTH
-                drawRoundRect(
-                    color = if (inside) lit.copy(alpha = FUTURE_ALPHA) else off,
-                    topLeft = Offset(index * (cell + gap), 0f),
-                    size = Size(cell, size.height),
-                    cornerRadius = CornerRadius(2.5.dp.toPx()),
-                )
-            }
-        }
+        Text(text, color = JuntaInk, style = MaterialTheme.typography.bodyLarge)
     }
 }

@@ -2,6 +2,7 @@ package dev.junta.firmamobile.ui
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
+import dev.junta.firmamobile.ui.theme.cobrePress
 
 /** Alternative routes belong below the active task and never use a raised primary key. */
 @Composable
@@ -35,9 +37,13 @@ internal fun HomeAccessLink(
         enabled = enabled,
         shape = JuntaFieldShape,
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (enabled) Modifier.cobrePress() else Modifier),
     ) {
-        Icon(painterResource(icon), null, Modifier.size(21.dp), tint = tint)
+        when (icon) {
+            R.drawable.ic_ui_globe -> Image(painterResource(R.drawable.cobre_globe), null, Modifier.size(32.dp))
+            R.drawable.ic_ui_shield -> Image(painterResource(R.drawable.cobre_key), null, Modifier.size(32.dp))
+            else -> Icon(painterResource(icon), null, Modifier.size(21.dp), tint = tint)
+        }
         Text(
             stringResource(label),
             modifier = Modifier.weight(1f).padding(horizontal = 10.dp),

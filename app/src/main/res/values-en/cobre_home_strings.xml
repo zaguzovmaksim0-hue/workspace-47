@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cobre_card_open">Unlocked</string>
+    <string name="cobre_renew_prompt">Ask the issuer how to renew it.</string>
+</resources>

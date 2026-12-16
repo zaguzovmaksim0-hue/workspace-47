@@ -10,17 +10,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -37,6 +42,8 @@ import dev.junta.firmamobile.certificate.StoredCertificateReference
 import dev.junta.firmamobile.testing.createComposeRule
 import dev.junta.firmamobile.ui.certtools.CertificateHealthEntry
 import dev.junta.firmamobile.ui.shell.FirmaShellSlots
+import dev.junta.firmamobile.ui.shell.FirmaTab
+import dev.junta.firmamobile.ui.shell.LocalHomeNavigate
 import dev.junta.firmamobile.ui.shell.LocalReduceMotion
 import dev.junta.firmamobile.ui.shell.LocalShellSlots
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
@@ -99,6 +106,62 @@ class HomeCredentialSheetTest {
         assertTrue(bounds("home-password-frame").bottom <= bounds("home-restore-access").top)
         assertTrue(bounds("home-restore-access").bottom <= bounds("browse-without-certificate").top)
         assertTrue(bounds("browse-without-certificate").bottom <= bounds("home-scroll").bottom)
+    }
+
+    @Test
+    fun unlockedCardShowsOneExpiryAndShortcutsOnlyNavigate() {
+        val destinations = mutableListOf<FirmaTab>()
+        val saved = SavedCertificatesActions(SavedCertificatesUiState(emptyList()), {}, {}, {})
+        val navigate: (FirmaTab) -> Unit = { destinations.add(it) }
+        rule.setContent {
+            InShell(412, 1f) {
+                CompositionLocalProvider(LocalHomeNavigate provides navigate, LocalSavedCertificates provides saved) {
+                    AppRoot(
+                        state = CertificateUiState.Unlocked(reference, summary),
+                        onContinue = { destinations.add(FirmaTab.Portals) },
+                    )
+                }
+            }
+        }
+        val card = bounds("jfm-certificate-card")
+        assertEquals(card.width.value / 1.65f, card.height.value, 1f)
+        rule.onAllNodesWithText("Caduca el", substring = true, useUnmergedTree = true).assertCountEquals(1)
+        val expiry = bounds("home-card-expiry")
+        assertTrue(expiry.top >= card.top && expiry.bottom <= card.bottom)
+        rule.onNodeWithTag("home-shortcut-documents").performScrollTo().performClick()
+        rule.onNodeWithTag("home-shortcut-portals").performScrollTo().performClick()
+        rule.onNodeWithTag("shell-saved-certificates").performScrollTo().performClick().assertIsSelected()
+        rule.runOnIdle { assertEquals(listOf(FirmaTab.Documents, FirmaTab.Portals), destinations) }
+    }
+
+    @Test
+    fun unlockFeedbackOnlyFiresForANewVisibleUnlockWithMotionEnabled() {
+        val ready = CertificateUiState.Unlocked(reference, summary)
+        var state by mutableStateOf<CertificateUiState>(ready)
+        var reduce by mutableStateOf(false)
+        val events = mutableListOf<HapticFeedbackType>()
+        val haptics = object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                events.add(hapticFeedbackType)
+            }
+        }
+        rule.setContent {
+            InShell(320, 2f) {
+                CompositionLocalProvider(LocalHapticFeedback provides haptics, LocalReduceMotion provides reduce) {
+                    AppRoot(state)
+                }
+            }
+        }
+        rule.runOnIdle { assertTrue(events.isEmpty()); state = locked }
+        rule.onNodeWithTag("home-password-frame").assertExists()
+        rule.runOnIdle { state = ready }
+        rule.onNodeWithTag("home-password-frame").assertDoesNotExist()
+        rule.onNodeWithTag("home-lock").performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(listOf(HapticFeedbackType.Confirm), events); reduce = true }
+        rule.runOnIdle { state = locked }
+        rule.runOnIdle { state = ready }
+        rule.runOnIdle { reduce = false }
+        rule.runOnIdle { assertEquals(listOf(HapticFeedbackType.Confirm), events) }
     }
 
     @Test
