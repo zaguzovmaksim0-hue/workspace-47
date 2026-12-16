@@ -16,6 +16,14 @@
     "asset": "legal/upstream/Apache-2.0.txt"
   },
   {
+    "title": "Onest — SIL Open Font License",
+    "asset": "legal/upstream/onest-OFL.txt"
+  },
+  {
+    "title": "Instrument Serif — SIL Open Font License",
+    "asset": "legal/upstream/instrument-serif-OFL.txt"
+  },
+  {
     "title": "Liberation Sans — SIL Open Font License",
     "asset": "legal/upstream/liberation-LICENSE.txt"
   },
