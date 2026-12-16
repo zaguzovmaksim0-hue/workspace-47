@@ -195,7 +195,7 @@ class AppRootTest {
         }
 
         rule.onNodeWithText(
-            "La contraseña no es correcta o el archivo PKCS#12 no es válido.",
+            "La contraseña no es correcta o el archivo del certificado no es válido.",
         ).assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.LiveRegion,

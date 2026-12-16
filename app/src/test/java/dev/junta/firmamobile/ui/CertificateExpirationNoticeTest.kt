@@ -192,7 +192,7 @@ class CertificateExpirationNoticeTest {
             }
         }
         rule.onNodeWithTag("certificate-expiration-notice").assertTextContains("Tu certificado caduca hoy")
-        rule.onNodeWithContentDescription("Certificado próximo a caducar", substring = true).assertExists()
+        rule.onNodeWithContentDescription("El certificado caduca pronto", substring = true).assertExists()
         rule.runOnIdle { snapshot = snapshot.copy(now = now.plusNanos(1)) }
         rule.onNodeWithTag("certificate-expiration-notice").assertTextContains("Tu certificado ha caducado")
         rule.onNodeWithContentDescription("Certificado caducado", substring = true).assertExists()
@@ -202,7 +202,7 @@ class CertificateExpirationNoticeTest {
         rule.onNodeWithContentDescription(spokenDate, substring = true).assertExists()
         rule.runOnIdle { snapshot = snapshot.copy(now = now.minusNanos(1)) }
         rule.onNodeWithTag("certificate-expiration-notice").assertTextContains("Tu certificado caduca hoy")
-        rule.onNodeWithContentDescription("Certificado próximo a caducar", substring = true).assertExists()
+        rule.onNodeWithContentDescription("El certificado caduca pronto", substring = true).assertExists()
     }
 
     @Test

@@ -56,7 +56,7 @@ class OfflineVerificationDialogTest {
         assertOneClose()
         rule.onNodeWithText(text(R.string.signature_verification_scope)).assertExists()
         rule.onNodeWithText(text(R.string.offline_verification_verified)).performScrollTo().assertExists()
-        rule.onNodeWithText("Firmas con integridad comprobada: 1").assertExists()
+        rule.onNodeWithText("Firmas que coinciden con el contenido firmado: 1").assertExists()
         rule.onNodeWithText("Firmante de confianza").assertDoesNotExist()
         rule.onNodeWithText("Firma válida").assertDoesNotExist()
         rule.onNodeWithText("Offline CMS Verifier Test", substring = true).assertDoesNotExist()
@@ -159,14 +159,14 @@ class OfflineVerificationDialogTest {
         rule.onNodeWithTag("offline-verification-verify").performClick()
         awaitOutcome(OfflineVerificationOutcome.LIMIT_EXCEEDED)
         rule.onNodeWithText(text(R.string.signature_verification_limit_exceeded)).performScrollTo().assertExists()
-        rule.onNodeWithText("Firmas con integridad comprobada:", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Firmas que coinciden con el contenido firmado:", substring = true).assertDoesNotExist()
         declared.set(cms.size.toLong())
         rule.onNodeWithTag("offline-verification-pick-cms").performScrollTo().performClick()
         rule.onNodeWithTag("offline-verification-result").assertDoesNotExist()
         rule.onNodeWithTag("offline-verification-verify").performClick()
         awaitOutcome(OfflineVerificationOutcome.UNSUPPORTED)
         rule.onNodeWithText(text(R.string.signature_verification_unsupported)).performScrollTo().assertExists()
-        rule.onNodeWithText("Firmas con integridad comprobada:", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Firmas que coinciden con el contenido firmado:", substring = true).assertDoesNotExist()
     }
 
     @Test

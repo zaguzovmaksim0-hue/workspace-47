@@ -49,7 +49,7 @@ class NativePrecalculatedHashConsentTest {
         val prompt = prompt(details("SHA-256"), locked = false)
         rule.setContent { JuntaFirmaTheme { NativeAfirmaConsentDialog(prompt, { confirmations++ }, { unlocks++ }, {}, {}) } }
         rule.onNodeWithTag("native-afirma-details-toggle").performScrollTo().performClick()
-        rule.onNodeWithText("SHA-256 de los bytes recibidos, no del documento original: " + "a".repeat(64)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Huella digital (SHA-256) de los datos recibidos, no del documento original: " + "a".repeat(64)).performScrollTo().assertIsDisplayed()
         rule.runOnIdle { assertEquals(0, confirmations) }
         rule.mainClock.advanceTimeBy(CONSENT_ARM_DELAY_MS)
         rule.waitForIdle()

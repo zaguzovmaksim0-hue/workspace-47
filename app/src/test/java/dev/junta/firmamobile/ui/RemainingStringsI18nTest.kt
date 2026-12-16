@@ -77,10 +77,10 @@ class RemainingStringsI18nTest {
             if (language == "es") {
                 assertEquals("Firma por lotes ($count ${if (count == 1) "documento" else "documentos"})", batch)
                 assertEquals(when (kind) {
-                    NativeMultiPhaseFormat.TRIPHASE -> "CAdEStri · trifásico"
-                    NativeMultiPhaseFormat.LOCAL_BATCH -> "Batch · local"
-                    NativeMultiPhaseFormat.REMOTE_BATCH -> "Batch · trifásico"
-                    NativeMultiPhaseFormat.LOCAL_CADES_COSIGN_BATCH -> "Batch · local · CAdES co-sign"
+                    NativeMultiPhaseFormat.TRIPHASE -> "CAdEStri · Con servicio de firma"
+                    NativeMultiPhaseFormat.LOCAL_BATCH -> "Lote en este dispositivo"
+                    NativeMultiPhaseFormat.REMOTE_BATCH -> "Lote con servicio de firma"
+                    NativeMultiPhaseFormat.LOCAL_CADES_COSIGN_BATCH -> "Lote en este dispositivo · Añadir otra firma CAdES"
                 }, format)
             }
             rule.onNodeWithTag("batch").assertTextEquals(batch)
