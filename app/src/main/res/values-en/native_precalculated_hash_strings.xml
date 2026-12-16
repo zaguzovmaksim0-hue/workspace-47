@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_cades_provided_hash_notice">The site sent a digital fingerprint (%1$s), not the original document. You will sign that fingerprint without recalculating it. The app cannot check which document it belongs to. Review the request on the site before confirming. The CAdES signature will not include the document.</string>
+    <string name="native_cades_provided_hash_notice">The site sent a digital fingerprint (%1$s), not the original document. You will sign that fingerprint without recalculating it. The app cannot check which document it belongs to. Review the request on the site before confirming. The signature will not include the document.</string>
     <string name="native_cades_provided_hash_batch">Documents for which the site sent only a digital fingerprint it calculated: %1$d. Without the originals, the app cannot check their contents. The other documents will be processed as usual.</string>
     <string name="native_cades_provided_hash_size">Fingerprint received: %1$d bytes; original document size unknown.</string>
     <string name="native_cades_received_hash_fingerprint">Digital fingerprint (SHA-256) of the data received, not the original document: %1$s</string>

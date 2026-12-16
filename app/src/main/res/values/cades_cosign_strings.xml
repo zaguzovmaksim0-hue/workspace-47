@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="native_cades_cosign_action">Añadir mi firma al documento ya firmado</string>
-    <string name="native_cades_cosign_notice">La aplicación comprobará y conservará las firmas anteriores. Si el archivo CAdES no incluye el original, firmarás la misma huella digital ya comprobada, sin que la aplicación lea ni compruebe el documento. No se comprueba si los certificados anteriores son de confianza o se han revocado.</string>
+    <string name="native_cades_cosign_notice">La aplicación comprobará y conservará las firmas anteriores. Si el archivo de firma no incluye el original, firmarás la misma huella digital ya comprobada, sin que la aplicación lea ni compruebe el documento. No se comprueba si los certificados anteriores son de confianza o se han revocado.</string>
 </resources>

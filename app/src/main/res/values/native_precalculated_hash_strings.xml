@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_cades_provided_hash_notice">La sede ha enviado una huella digital (%1$s), no el documento original. Firmarás esa huella sin volver a calcularla. La aplicación no puede comprobar a qué documento corresponde. Revisa el trámite en la sede antes de confirmar. La firma CAdES no incluirá el documento.</string>
+    <string name="native_cades_provided_hash_notice">La sede ha enviado una huella digital (%1$s), no el documento original. Firmarás esa huella sin volver a calcularla. La aplicación no puede comprobar a qué documento corresponde. Revisa el trámite en la sede antes de confirmar. La firma no incluirá el documento.</string>
     <string name="native_cades_provided_hash_batch">Documentos de los que solo se ha recibido la huella digital calculada por la sede: %1$d. Sin los originales no se puede comprobar su contenido. Los demás se procesan como de costumbre.</string>
     <string name="native_cades_provided_hash_size">Huella recibida: %1$d bytes; tamaño del documento original desconocido.</string>
     <string name="native_cades_received_hash_fingerprint">Huella digital (SHA-256) de los datos recibidos, no del documento original: %1$s</string>

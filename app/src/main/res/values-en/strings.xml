@@ -37,7 +37,7 @@
     <string name="error_multiple_private_keys">The file contains more than one private key.</string>
     <string name="certificate_entry_choose_title">Choose the certificate in %1$s</string>
     <string name="certificate_entry_cancel">Cancel choice</string>
-    <string name="error_certificate_not_x509">The certificate is not in a supported X.509 format.</string>
+    <string name="error_certificate_not_x509">The app does not support this certificate format.</string>
     <string name="error_unsupported_key_type">Only certificates with RSA, P-256 or P-384 keys are supported.</string>
     <string name="error_certificate_expired">The certificate has expired.</string>
     <string name="error_certificate_not_yet_valid">The certificate is not yet valid.</string>
@@ -313,7 +313,7 @@
     <string name="local_signing_unlock">Unlock a certificate to sign your file.</string>
     <string name="local_signing_unnamed">file</string>
     <string name="local_signing_name">File: %1$s</string>
-    <string name="local_signing_scope">This device creates the CAdES signature as a separate file, without a signing service or a timestamp. Keep both the signature and the original file. Maximum original size: 512 KiB.</string>
+    <string name="local_signing_scope">This device creates the signature as a separate file, without a signing service or a timestamp. Keep both the signature and the original file. Maximum original size: 512 KiB.</string>
     <string name="local_signing_loading">Reading the file…</string>
     <string name="local_signing_signing">Signing and checking the signature…</string>
     <string name="local_signing_ready">Signature checked against the original file. Choose where to save it. The app did not check whether the certificate is trusted or whether it has been revoked.</string>
@@ -346,7 +346,7 @@
     <string name="certificate_default_name">Unnamed certificate</string>
     <string name="native_format_batch_local">Document set on this device</string>
     <string name="native_format_batch_remote">Document set with a signing service</string>
-    <string name="native_format_batch_local_cades_cosign">Document set on this device · Add another CAdES signature</string>
+    <string name="native_format_batch_local_cades_cosign">Document set on this device · Add another signature</string>
     <string name="native_format_triphase">%1$s · With a signing service</string>
     <plurals name="signing_batch_operation_description">
         <item quantity="one">Sign a set (%1$d document)</item>

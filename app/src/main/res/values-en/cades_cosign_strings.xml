@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="native_cades_cosign_action">Add my signature to the already signed document</string>
-    <string name="native_cades_cosign_notice">The app will check and keep the earlier signatures. If the CAdES file does not include the original, you will sign the same verified digital fingerprint without the app reading or checking the document. The app does not check whether the earlier certificates are trusted or have been revoked.</string>
+    <string name="native_cades_cosign_notice">The app will check and keep the earlier signatures. If the signature file does not include the original, you will sign the same verified digital fingerprint without the app reading or checking the document. The app does not check whether the earlier certificates are trusted or have been revoked.</string>
 </resources>

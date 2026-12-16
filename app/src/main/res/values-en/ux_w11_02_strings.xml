@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ux_w11_02_pdf_format">The CAdES signature is created in a separate file (.csig). The original PDF stays unchanged. Keep it to check the signature.</string>
+    <string name="ux_w11_02_pdf_format">The signature is created in a separate file (.csig). The original PDF stays unchanged. Keep it to check the signature.</string>
     <string name="ux_w11_02_save_again">Save again</string>
     <string name="ux_w11_02_save_failed">Could not save. Choose another destination; an incomplete file may remain.</string>
     <string name="ux_w11_02_share">Share signature</string>
