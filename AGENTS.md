@@ -20,7 +20,7 @@ Daily-use APKs come only from the `Signed daily APK` workflow and carry the pinn
 
 ## Public language
 
-Write for someone doing a task on a phone. Use short sentences, familiar words and the actual button labels. Explain what happens, what leaves the phone and what the user must check. Keep build details in developer docs. Never imply official status or guaranteed acceptance. Update all five UI languages together.
+Write for someone doing a task on a phone. Use real service names and verified examples, not internal counts. Use short sentences, familiar words and the actual button labels. Explain what happens, what leaves the phone and what the user must check. Keep build details in developer docs. Never imply official status or guaranteed acceptance. Update all five UI languages together.
 
 ## Agent metadata
 

@@ -10,12 +10,16 @@ Firma documentos PDF y entra en las sedes electrónicas de España con tu certif
 
 ## ¿Qué quieres hacer?
 
-- **Buscar un trámite.** En **Portales**, escribe el nombre del organismo o del trámite. Puedes consultar el catálogo sin certificado.
+- **Buscar una sede.** En **Portales**, busca el área personal de la Agencia Tributaria (AEAT), Import@ss de la Seguridad Social o el Registro Electrónico General de la Comunidad de Madrid. Para buscar no necesitas certificado.
 - **Identificarte en una sede.** Elige tu certificado en **Inicio** y escribe su contraseña. Comprueba la dirección de la sede antes de identificarte.
 - **Firmar un PDF.** En **Documentos**, elige **Firmar PDF**. Revisa el documento y confirma la firma. Guarda la copia firmada: el original no cambia.
 - **Comprobar una firma.** Puedes revisar sin conexión si ha cambiado el contenido firmado de un PDF. Esta comprobación no acredita la identidad del firmante.
 
-La aplicación está en pruebas. Las [versiones publicadas](https://github.com/zaguzovmaksim0-hue/workspace-47/releases) pueden no incluir todavía todas estas funciones. No todos los trámites funcionan desde el móvil, aunque la sede aparezca en el catálogo. **Firmar no es presentar.** Si envías una solicitud, guarda el justificante de la sede. Si no lo ves, consulta el estado del trámite antes de repetirlo.
+## ¿Funciona para mi trámite?
+
+Se ha probado el acceso con certificado a la Oficina Virtual de la Junta de Andalucía y a SIRAW del Gobierno de Aragón. Encontrar una sede no garantiza que puedas entrar, firmar o enviar una solicitud. La aplicación está en pruebas y las [versiones publicadas](https://github.com/zaguzovmaksim0-hue/workspace-47/releases) pueden tener menos funciones.
+
+**Firmar no es presentar.** Si envías una solicitud, guarda el justificante de la sede. Si no lo ves, consulta el estado del trámite antes de repetirlo.
 
 ## ¿Qué necesitas?
 

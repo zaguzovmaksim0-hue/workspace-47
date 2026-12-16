@@ -10,12 +10,16 @@ Sign PDFs and use your digital certificate to access Spanish public services on 
 
 ## What would you like to do?
 
-- **Find a service.** In **Portals**, search by agency or by what you need to do. You can browse the catalog without a certificate.
+- **Find a service.** In **Portals**, look for the Spanish tax agency (AEAT), Social Security’s Import@ss or the Comunidad de Madrid’s Registro Electrónico General. You don’t need a certificate to search.
 - **Sign in to a government website.** Select your certificate on the home screen and enter its password. Check the website address before signing in.
 - **Sign a PDF.** In **Documents**, choose **Sign PDF**. Review the document, confirm and save the signed copy. The original stays unchanged.
 - **Check a signature.** You can check a PDF offline to see whether its signed content has changed. This does not prove the signer’s identity.
 
-The app is experimental. [Published versions](https://github.com/zaguzovmaksim0-hue/workspace-47/releases) may not yet include all these features. A listing in the catalog does not mean every service works on your phone. **Signing a document does not submit it.** If you submit an application, save the receipt from the website. If you don’t see a receipt, check the status before trying again.
+## Will it work for my service?
+
+Certificate sign-in has been tested on the Junta de Andalucía’s Oficina Virtual and the Gobierno de Aragón’s SIRAW. Finding a website does not guarantee that you can sign in, sign a document or submit an application. The app is experimental and [published versions](https://github.com/zaguzovmaksim0-hue/workspace-47/releases) may have fewer features.
+
+**Signing a document does not submit it.** If you submit an application, save the receipt from the website. If you don’t see a receipt, check the status before trying again.
 
 ## What do you need?
 
