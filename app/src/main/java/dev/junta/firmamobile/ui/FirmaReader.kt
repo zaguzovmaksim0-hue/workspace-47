@@ -1,48 +1,56 @@
 package dev.junta.firmamobile.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -51,101 +59,116 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.shell.LocalReduceMotion
-import dev.junta.firmamobile.ui.theme.ChipEdge
-import dev.junta.firmamobile.ui.theme.ChipHighlight
+import dev.junta.firmamobile.ui.shell.LocalShellSlots
 import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+import dev.junta.firmamobile.ui.theme.JuntaPaper
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 
-private val InsertLift = 8.dp
-private const val INSERT_DAMPING = 0.86f
-private const val INSERT_STIFFNESS = 240f
-private const val INSERT_FADE = 0.55f
-private const val GHOST_DASH = 7f
+private const val CARD_RATIO = 1.65f
+private const val SHINE_MILLIS = 820
+private const val BEAM_WIDTH = 0.32f
+private const val BEAM_SLOPE = 0.4f
 private const val MARK_TEXT_RATIO = 0.58f
-private const val MARK_EDGE_ALPHA = 0.16f
+private const val MARK_GLYPH_SCALE = 2.36f
 private const val MARK_RADIUS = 0.333f
+private val CardShape = RoundedCornerShape(25.dp)
+private const val RIM_LIGHT_ARGB = 0x63FFF5DF
+private const val RIM_SHADE_ARGB = 0x22000000
+private const val RIM_COPPER_ARGB = 0x40FFC58B
+private const val BEAM_ARGB = 0x38FFF9DC
+private val MetalRim = Brush.linearGradient(
+    listOf(Color(RIM_LIGHT_ARGB), Color(RIM_SHADE_ARGB), Color(RIM_COPPER_ARGB)),
+)
 
-/** A whole card, including its lower corners. Never crop or add a slot under the card. */
+/** Keep the reader mounted across password checks, including checks with no cached summary. */
 @Composable
 internal fun FirmaCardReader(
     insertedKey: Any?,
     modifier: Modifier = Modifier,
+    unlocked: Boolean = false,
     card: @Composable () -> Unit,
 ) {
     val reduce = LocalReduceMotion.current
-    val lift = remember(insertedKey) { Animatable(if (!reduce && insertedKey != null) 1f else 0f) }
-    LaunchedEffect(insertedKey, reduce) {
-        if (reduce) lift.snapTo(0f) else if (insertedKey != null) {
-            lift.animateTo(0f, spring(dampingRatio = INSERT_DAMPING, stiffness = INSERT_STIFFNESS))
+    val haptics = LocalHapticFeedback.current
+    val open = rememberUpdatedState(unlocked)
+    val shine = remember(reduce) { Animatable(1f) }
+    // Do not celebrate a restored screen, returning to Inicio, or a preference change.
+    LaunchedEffect(reduce, shine) {
+        if (!reduce) {
+            snapshotFlow { open.value }.drop(1).collectLatest { ready ->
+                if (ready) {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    shine.snapTo(0f)
+                    shine.animateTo(1f, tween(SHINE_MILLIS))
+                } else shine.snapTo(1f)
+            }
         }
     }
-    Box(
-        modifier.fillMaxWidth().graphicsLayer {
-            translationY = if (reduce) 0f else lift.value * InsertLift.toPx()
-            alpha = if (reduce) 1f else 1f - INSERT_FADE * lift.value
-        },
-    ) { card() }
+    Box(modifier.fillMaxWidth()) {
+        card()
+        if (insertedKey != null && unlocked && !reduce) {
+            Box(Modifier.matchParentSize().clip(CardShape).drawBehind {
+                val progress = shine.value
+                if (progress < 1f) {
+                    val width = size.width * BEAM_WIDTH
+                    val x = progress * (size.width + width * 2) - width
+                    drawRect(
+                        Brush.linearGradient(
+                            listOf(Color.Transparent, Color(BEAM_ARGB), Color.Transparent),
+                            Offset(x, 0f), Offset(x + width, width * BEAM_SLOPE),
+                        ),
+                    )
+                }
+            })
+        }
+    }
 }
 
-/** The validity caption belongs with the credential, never floating between the route and the card. */
-@Suppress("FunctionNaming")
+/** A minimum aspect height, not a fixed one: a long name or larger text grows the metal face. */
 @Composable
 internal fun FirmaCard(
     modifier: Modifier = Modifier,
-    locked: Boolean = false,
-    caption: (@Composable () -> Unit)? = null,
+    @DrawableRes finish: Int = R.drawable.cobre_closed,
+    header: @Composable () -> Unit = { CardChip() },
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val card = Brush.linearGradient(listOf(Firma.card, Firma.cardMid, Firma.cardEdge))
-    val chip = Firma.chip
-    val chipLine = Firma.chipLine
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                drawRoundRect(card, cornerRadius = CornerRadius(22.dp.toPx()))
-                drawSecurityThread(chip)
-            }
-            .padding(16.dp),
+    val shell = LocalShellSlots.current != null
+    val inset = if (shell) 20.dp else 14.dp
+    BoxWithConstraints(
+        modifier.fillMaxWidth().shadow(9.dp, CardShape).clip(CardShape)
+            .background(Firma.card).border(1.dp, MetalRim, CardShape),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Canvas(modifier = Modifier.size(width = 38.dp, height = 28.dp)) { drawChip(chip, chipLine) }
-            Box(Modifier.weight(1f).padding(horizontal = 12.dp)) { caption?.invoke() }
-            if (locked) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_ui_lock),
-                    contentDescription = null,
-                    tint = Firma.cardMuted,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-            if (caption == null && !locked) FirmaMark()
+        val face = if (JuntaPaper.luminance() < JuntaInk.luminance()) nightPlate(finish) else finish
+        Image(
+            painterResource(face), null, Modifier.matchParentSize(),
+            contentScale = ContentScale.FillBounds,
+        )
+        val minimum = if (shell) maxWidth / CARD_RATIO else 138.dp
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(min = minimum).padding(inset),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            header()
+            Column(Modifier.fillMaxWidth().padding(top = if (shell) 22.dp else 10.dp), content = content)
         }
-        Spacer(modifier = Modifier.height(10.dp))
-        content()
     }
 }
 
-// Fine engraved lines cross only the free corner; the credential's printed fields stay on a solid ground.
-@Suppress("MagicNumber") // Vector geometry for the printed security thread.
-private fun DrawScope.drawSecurityThread(ink: Color) {
-    val edge = 22.dp.toPx()
-    val span = 108.dp.toPx()
-    val cut = size.width - span
-    val thread = ink.copy(alpha = 0.19f)
-    clipRect(left = cut, top = 0f, right = size.width - edge, bottom = edge) {
-        val path = Path()
-        repeat(7) { index ->
-            val shift = index * 3.dp.toPx()
-            path.reset()
-            path.moveTo(cut + shift, 0f)
-            path.cubicTo(
-                cut + 18.dp.toPx() + shift, edge, cut + 40.dp.toPx() + shift, edge,
-                cut + 64.dp.toPx() + shift, 0f,
-            )
-            drawPath(path, thread, style = Stroke(0.75.dp.toPx()))
-        }
-    }
+@DrawableRes
+private fun nightPlate(@DrawableRes face: Int): Int = when (face) {
+    R.drawable.cobre_closed -> R.drawable.cobre_night_closed
+    R.drawable.cobre_open -> R.drawable.cobre_night_open
+    R.drawable.cobre_soon -> R.drawable.cobre_night_soon
+    R.drawable.cobre_expired -> R.drawable.cobre_night_expired
+    else -> face
+}
+
+@Composable
+internal fun CardChip() {
+    Image(painterResource(R.drawable.cobre_chip), null, Modifier.size(44.dp, 33.dp))
 }
 
 internal fun firmaMarkTextStyle(size: Dp, density: Density): TextStyle {
@@ -158,26 +181,19 @@ internal fun firmaMarkTextStyle(size: Dp, density: Density): TextStyle {
     )
 }
 
-/** The black F badge printed in the card's corner. */
-@Suppress("FunctionNaming")
+/** Use the launcher glyph as the F in the header, without its adaptive-icon safety margins. */
 @Composable
 internal fun FirmaMark(size: Dp = 26.dp, onTextLayout: (TextLayoutResult) -> Unit = {}) {
-    val face = Firma.slot
     val style = firmaMarkTextStyle(size, LocalDensity.current)
-    Box(
-        modifier = Modifier
-            .size(size)
-            .drawBehind {
-                val corner = CornerRadius(this.size.minDimension * MARK_RADIUS)
-                drawRoundRect(face, cornerRadius = corner)
-                drawRoundRect(
-                    Color.White.copy(alpha = MARK_EDGE_ALPHA), cornerRadius = corner, style = Stroke(1.dp.toPx()),
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
+    val shape = RoundedCornerShape(size * MARK_RADIUS)
+    val glyph = InlineTextContent(Placeholder(style.fontSize, style.fontSize, PlaceholderVerticalAlign.Center)) {
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.scale(MARK_GLYPH_SCALE))
+    }
+    Box(Modifier.size(size).shadow(3.dp, shape), contentAlignment = Alignment.Center) {
+        Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.matchParentSize())
         Text(
-            text = "F",
+            text = buildAnnotatedString { appendInlineContent("mark", "F") },
+            inlineContent = mapOf("mark" to glyph),
             style = style,
             maxLines = 1,
             onTextLayout = onTextLayout,
@@ -186,118 +202,41 @@ internal fun FirmaMark(size: Dp = 26.dp, onTextLayout: (TextLayoutResult) -> Uni
     }
 }
 
-/** A small printed caption on the card, such as "titular". */
-@Suppress("FunctionNaming")
-@Composable
-internal fun FirmaCardLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        modifier = modifier,
-        color = Firma.cardMuted,
-        style = MaterialTheme.typography.bodySmall,
-        fontSize = 12.sp,
-    )
-}
-
-/**
- * One printed field: the visual caption and value, announced as the full localized sentence
- * (for example "Titular: Persona de Prueba"). A one-line print preference uses tighter tracking,
- * not a line cap: the complete owner, issuer, identifier or expiry can always wrap.
- */
-@Suppress("FunctionNaming", "LongParameterList")
+/** Tighter tracking is a print preference, never a reason to truncate a credential. */
 @Composable
 internal fun FirmaCardField(
-    label: String,
+    label: String?,
     value: String,
     spoken: String,
-    modifier: Modifier = Modifier,
     mono: Boolean = false,
     maxLines: Int = 1,
 ) {
-    Column(modifier = modifier.clearAndSetSemantics { text = AnnotatedString(spoken) }) {
-        FirmaCardLabel(label)
-        Spacer(modifier = Modifier.height(1.dp))
+    val type = when {
+        mono -> firmaMono(15.sp)
+        maxLines == 1 -> MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.9.sp)
+        else -> MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.5).sp)
+    }
+    Column(modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(spoken) }) {
+        if (label != null) Text(label, color = Firma.cardMuted, style = MaterialTheme.typography.bodySmall)
         Text(
             text = value,
             color = Firma.cardInk,
-            style = if (mono) {
-                if (maxLines == 1) firmaMono(15.sp, letterSpacing = 0.sp)
-                else MaterialTheme.typography.titleMedium.copy(letterSpacing = 0.4.sp)
-            } else {
-                MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 19.sp)
-            },
-            fontWeight = if (mono) FontWeight.SemiBold else FontWeight.Normal,
+            style = type.copy(shadow = Shadow(Color.Black, Offset(0f, 1f), 2f)),
+            fontWeight = FontWeight.SemiBold,
         )
     }
 }
 
-/** The empty reader: a dashed outline where the card goes and an arrow into the slot. */
-@Suppress("FunctionNaming")
 @Composable
 internal fun FirmaGhostCard(text: String?, modifier: Modifier = Modifier) {
-    val line = JuntaMutedInk.copy(alpha = 0.55f)
-    val wash = Firma.recess.copy(alpha = 0.45f)
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 150.dp)
-            .drawBehind {
-                val radius = CornerRadius(15.dp.toPx())
-                drawRoundRect(wash, cornerRadius = radius)
-                drawRoundRect(
-                    line,
-                    cornerRadius = radius,
-                    style = Stroke(
-                        width = 1.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(
-                            floatArrayOf(GHOST_DASH * density, GHOST_DASH * density),
-                        ),
-                    ),
-                )
-            }
-            .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 26.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
+        Image(painterResource(R.drawable.cobre_cards), null, Modifier.size(104.dp))
         if (text != null) {
-            Text(
-                text = text,
-                color = JuntaMutedInk,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(text, color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         }
-        Canvas(modifier = Modifier.size(width = 22.dp, height = 26.dp)) { drawInsertArrow(line) }
     }
-}
-
-@Suppress("MagicNumber") // Proportions of the drawn arrow.
-private fun DrawScope.drawInsertArrow(color: Color) {
-    val width = 2.dp.toPx()
-    val cx = size.width / 2
-    val tip = Offset(cx, size.height * 0.84f)
-    val wing = size.width * 0.36f
-    drawLine(color, Offset(cx, 0f), Offset(cx, size.height * 0.82f), width, StrokeCap.Round)
-    drawLine(color, Offset(cx - wing, size.height / 2), tip, width, StrokeCap.Round)
-    drawLine(color, Offset(cx + wing, size.height / 2), tip, width, StrokeCap.Round)
-}
-
-@Suppress("MagicNumber") // Proportions of the drawn contact pads.
-private fun DrawScope.drawChip(fill: Color, line: Color) {
-    val radius = CornerRadius(6.dp.toPx())
-    drawRoundRect(Brush.linearGradient(listOf(ChipHighlight, fill, ChipEdge)), cornerRadius = radius)
-    val w = size.width
-    val h = size.height
-    val stroke = 1.dp.toPx()
-    drawRoundRect(line, cornerRadius = radius, style = Stroke(stroke))
-    val left = w * 0.32f
-    val right = w * 0.68f
-    drawLine(line, Offset(left, 0f), Offset(left, h), stroke)
-    drawLine(line, Offset(right, 0f), Offset(right, h), stroke)
-    for (y in listOf(h * 0.34f, h * 0.66f)) {
-        drawLine(line, Offset(0f, y), Offset(left, y), stroke)
-        drawLine(line, Offset(right, y), Offset(w, y), stroke)
-    }
-    drawLine(line, Offset(left, h * 0.5f), Offset(right, h * 0.5f), stroke)
 }

@@ -1,9 +1,5 @@
 package dev.junta.firmamobile.ui
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -17,7 +13,6 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -38,19 +33,15 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.junta.firmamobile.ui.shell.LocalReduceMotion
+import dev.junta.firmamobile.ui.theme.keyTravel
 import dev.junta.firmamobile.ui.theme.Firma
 
 private const val FACE_SHEEN_ALPHA = 0.18f
 private const val GRAPHITE_SHEEN_ALPHA = 0.07f
 private const val CONTACT_SHADOW_ALPHA = 0.1f
-private const val KEY_DAMPING = 0.72f
 private const val KEY_SHEEN_FADE = 0.45f
 private const val RECESS_REACH_MIN = 0.02f
 private const val RECESS_REACH_MAX = 0.6f
@@ -101,21 +92,13 @@ internal fun FirmaKey(
     val colors = style.colors
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
-    val haptics = LocalHapticFeedback.current
-    val reduce = LocalReduceMotion.current
-    LaunchedEffect(pressed) {
-        if (pressed && enabled && !reduce) haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
-    }
-    val sunk by animateFloatAsState(
-        targetValue = if ((!reduce && pressed) || !enabled) 1f else 0f,
-        animationSpec = if (reduce) snap() else spring(KEY_DAMPING, Spring.StiffnessHigh),
-        label = "key-travel",
-    )
     val sheen = when (style) {
-        FirmaKeyStyle.ORANGE -> null
+        FirmaKeyStyle.ORANGE -> FACE_SHEEN_ALPHA
         FirmaKeyStyle.GRAPHITE -> GRAPHITE_SHEEN_ALPHA
         FirmaKeyStyle.LIGHT -> FACE_SHEEN_ALPHA
     }
+    val face = if (enabled) colors.face else Firma.recess
+    val top = if (enabled && style == FirmaKeyStyle.ORANGE) Firma.accentTop else face
     Box(
         modifier = modifier
             .then(
@@ -134,9 +117,9 @@ internal fun FirmaKey(
             )
             .keySide(shape, depth, side = colors.depth.takeIf { enabled })
             .padding(bottom = depth)
-            .graphicsLayer { translationY = sunk * depth.toPx() }
+            .keyTravel(pressed, enabled, depth)
             .firmaFocusRing(shape, Firma.accent, visible = focused)
-            .keyFace(shape, face = if (enabled) colors.face else Firma.recess, sheen = sheen.takeIf { enabled }),
+            .keyFace(shape, Brush.verticalGradient(listOf(top, face)), sheen.takeIf { enabled }),
         contentAlignment = contentAlignment,
         content = content,
     )
@@ -153,7 +136,7 @@ private fun Modifier.keySide(shape: Shape, depth: Dp, side: Color?): Modifier = 
 }
 
 /** The face itself with a soft sheen from the top; the printed content goes on top of it. */
-private fun Modifier.keyFace(shape: Shape, face: Color, sheen: Float?): Modifier = drawWithContent {
+private fun Modifier.keyFace(shape: Shape, face: Brush, sheen: Float?): Modifier = drawWithContent {
     val outline = shape.createOutline(size, layoutDirection, this)
     drawOutline(outline, face)
     if (sheen != null) {

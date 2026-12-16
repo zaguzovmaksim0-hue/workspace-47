@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui.assistant
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -21,8 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -32,6 +35,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R.string as S
+import dev.junta.firmamobile.ui.theme.LocalFirmaColors
+import dev.junta.firmamobile.ui.theme.cobrePress
 
 private const val INLINE_CHOICES = 4
 private const val MULTILINE_ROWS = 4
@@ -40,7 +45,7 @@ private const val MULTILINE_ROWS = 4
 internal fun AnswerField(field: InputField, value: String, update: (String) -> Unit) {
     val title = stringResource(field.label)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(title, style = MaterialTheme.typography.titleMedium)
         if (field.kind == Entry.CHOICE) Choices(field, value, update) else Input(field, value, update)
     }
 }
@@ -65,6 +70,7 @@ private fun Input(field: InputField, value: String, update: (String) -> Unit) {
             update(it)
         },
         isError = invalid,
+        shape = RoundedCornerShape(16.dp),
         visualTransformation = mask,
         keyboardOptions = KeyboardOptions(
             autoCorrectEnabled = false, keyboardType = keyboard,
@@ -98,17 +104,20 @@ private fun Choices(field: InputField, value: String, update: (String) -> Unit) 
     if (expanded || !compact) {
         Column(Modifier.selectableGroup()) {
             field.options.forEach { option ->
+                val colors = LocalFirmaColors.current
+                val active = selected == option
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .selectable(selected == option, role = Role.RadioButton) {
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).cobrePress().clip(RoundedCornerShape(14.dp))
+                        .background(if (active) colors.accentSoft else colors.surface)
+                        .selectable(active, role = Role.RadioButton) {
                             update(option.toString())
                             expanded = false
                         }
-                        .padding(vertical = 8.dp),
+                        .padding(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RadioButton(selected = selected == option, onClick = null)
+                    RadioButton(selected = active, onClick = null)
                     Text(stringResource(option))
                 }
             }

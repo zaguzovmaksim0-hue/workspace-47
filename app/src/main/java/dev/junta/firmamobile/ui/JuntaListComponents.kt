@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -42,6 +43,7 @@ import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
+import dev.junta.firmamobile.ui.theme.cobrePress
 import kotlin.math.roundToInt
 
 private const val DISABLED_ROW_ALPHA = 0.5f
@@ -60,6 +62,7 @@ internal fun JuntaListPanel(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .shadow(3.dp, JuntaPlateShape, clip = false)
             .clip(JuntaPlateShape)
             .background(JuntaPaperElevated)
             .padding(vertical = 4.dp),
@@ -98,6 +101,7 @@ internal fun JuntaToolRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = if (detail == null) 56.dp else 64.dp)
+            .cobrePress(enabled)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = RowGutter, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

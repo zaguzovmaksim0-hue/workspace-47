@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.catalog.search.CatalogNationalAction
 import dev.junta.firmamobile.catalog.search.CatalogNationalEscape
+import dev.junta.firmamobile.ui.theme.cobrePress
 
 internal data class CatalogFilterPresentation(
     val filter: PortalCatalogFilter,
@@ -170,7 +172,9 @@ internal fun CatalogFilterChip(
         selected = filter == selected,
         onClick = { onSelect(filter) },
         label = { Text(stringResource(filter.quickLabel())) },
-        modifier = Modifier.heightIn(min = 48.dp).testTag("catalog-filter-${filter.name}"),
+        colors = catalogFilterColors(),
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.heightIn(min = 48.dp).cobrePress().testTag("catalog-filter-${filter.name}"),
     )
 }
 
@@ -187,7 +191,9 @@ internal fun CatalogScopeChips(state: CatalogFilterPresentation, selectedFirst: 
             selected = state.regionScope == scope,
             onClick = { state.onSelectRegionScope(scope) },
             label = { Text(stringResource(label)) },
-            modifier = Modifier.heightIn(min = 48.dp).testTag("catalog-scope-${scope.name}"),
+            colors = catalogFilterColors(),
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier.heightIn(min = 48.dp).cobrePress().testTag("catalog-scope-${scope.name}"),
         )
     }
 }

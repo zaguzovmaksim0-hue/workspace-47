@@ -1,18 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Original project themed-icon mark: the device key with its "F" left open; tinted by the system. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:scaleX="0.9"
-        android:scaleY="0.9">
-        <path
-            android:fillColor="#FF000000"
-            android:fillType="evenOdd"
-            android:pathData="M42,30H66A12,12 0,0 1,78,42V66A12,12 0,0 1,66,78H42A12,12 0,0 1,30,66V42A12,12 0,0 1,42,30Z M45,40V68H51.5V57.5H61V51.5H51.5V46H63V40Z M70.5,61.5m-2.8,0a2.8,2.8 0,1 0,5.6 0a2.8,2.8 0,1 0,-5.6 0" />
-    </group>
+    <path
+        android:fillColor="#000000"
+        android:pathData="M37,76V38Q37,32 43,32H77L71.5,43.5H50V51H68L62.5,62.5H50V76Z" />
 </vector>

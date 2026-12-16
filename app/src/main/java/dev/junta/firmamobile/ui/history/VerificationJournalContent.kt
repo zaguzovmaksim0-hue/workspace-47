@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,12 +58,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.LocalOutcome
 import dev.junta.firmamobile.history.OperationKind
-import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.effectiveHomeLocale
+import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaHairline
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
-import dev.junta.firmamobile.ui.theme.JuntaTeal
+import dev.junta.firmamobile.ui.theme.cobrePress
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -419,21 +421,21 @@ private fun journalRow(row: JournalDatedRow) {
         else -> time.format(row.localTime)
     }
     Column(
-        modifier = Modifier.fillMaxWidth().testTag("verification-journal-row-${row.entry.sequence}"),
+        modifier = Modifier.fillMaxWidth().testTag("verification-journal-row-${row.entry.sequence}")
+            .background(Firma.elevated, RoundedCornerShape(20.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        HorizontalDivider(color = JuntaHairline)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             journalOutcomeIcon(row.entry.outcome)
             Text(
                 AnnotatedString(stringResource(R.string.wave11_journal_entry_title, row.entry.sequence)),
                 modifier = Modifier.weight(1f, fill = false),
-                color = JuntaInk, style = MaterialTheme.typography.titleSmall,
+                color = JuntaMutedInk, style = MaterialTheme.typography.labelMedium,
             )
         }
         Text(
             AnnotatedString(stringResource(journalKindResource(row.entry.kind))),
-            color = JuntaInk, style = MaterialTheme.typography.bodyMedium,
+            color = JuntaInk, style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.fillMaxWidth().testTag("verification-journal-row-kind-${row.entry.sequence}"),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -453,11 +455,14 @@ private fun outcomeResource(outcome: LocalOutcome) = when (outcome) {
 @Composable
 private fun journalOutcomeIcon(outcome: LocalOutcome) {
     val (icon, tint) = when (outcome) {
-        LocalOutcome.COMPLETED -> R.drawable.ic_ui_check_circle to JuntaTeal
+        LocalOutcome.COMPLETED -> R.drawable.ic_ui_check_circle to Firma.statusText
         LocalOutcome.CANCELLED -> R.drawable.ic_ui_close to JuntaMutedInk
         LocalOutcome.FAILED -> R.drawable.ic_browser_warning to MaterialTheme.colorScheme.error
     }
-    Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+    Icon(
+        painterResource(icon), contentDescription = null, tint = tint,
+        modifier = Modifier.size(32.dp).background(Firma.surface, CircleShape).padding(6.dp),
+    )
 }
 
 /** The session scope stays visible above; the remaining honest limits open on request. */
@@ -466,14 +471,14 @@ private fun journalLimits() {
     var expanded by rememberSaveable { mutableStateOf(false) }
     TextButton(
         onClick = { expanded = !expanded },
-        modifier = Modifier.heightIn(min = 48.dp).testTag("verification-journal-details"),
+        modifier = Modifier.heightIn(min = 48.dp).cobrePress().testTag("verification-journal-details"),
     ) {
         Text(stringResource(if (expanded) R.string.more_information_hide else R.string.more_information_show))
     }
     if (!expanded) return
     Column(
         modifier = Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant, JuntaFieldShape)
+            .background(Firma.elevated, RoundedCornerShape(20.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -484,7 +489,7 @@ private fun journalLimits() {
         )) {
             Text(
                 stringResource(resource),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = JuntaMutedInk,
                 style = MaterialTheme.typography.bodySmall,
             )
         }

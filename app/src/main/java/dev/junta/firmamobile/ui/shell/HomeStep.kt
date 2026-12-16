@@ -1,5 +1,6 @@
 package dev.junta.firmamobile.ui.shell
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,7 +52,7 @@ import dev.junta.firmamobile.ui.LocalSavedCertificates
 import dev.junta.firmamobile.ui.savedCertificatesSection
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.JuntaInk
-import java.util.Locale
+import dev.junta.firmamobile.ui.theme.cobrePress
 
 private const val EXPANDED_ANGLE = 180f
 
@@ -72,7 +72,7 @@ internal fun homeStep(state: CertificateUiState) = when (state) {
 internal fun HomeStepper(state: CertificateUiState) {
     val current = homeStep(state)
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("home-progress")) {
-        val narrow = maxWidth < 342.dp * LocalDensity.current.fontScale
+        val narrow = maxWidth < 300.dp * LocalDensity.current.fontScale
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -89,44 +89,22 @@ internal fun HomeStepper(state: CertificateUiState) {
 @Composable
 private fun StepIndicator(step: HomeStep, current: HomeStep, showTitle: Boolean, modifier: Modifier) {
     val active = step == current
-    val done = step < current
     val name = stringResource(step.title)
     val label = stringResource(R.string.v15_shell_step, step.ordinal + 1, name)
-    val color = when {
-        active -> Firma.accentText
-        done -> Firma.statusText
-        else -> Firma.secondary
-    }
+    val color = if (active) Firma.accentText else Firma.secondary
     Column(
         modifier.testTag("home-step-" + step.name)
             .clearAndSetSemantics { contentDescription = label; selected = active },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            Modifier.heightIn(min = 32.dp).padding(bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (done) {
-                Icon(painterResource(R.drawable.ic_ui_check_circle), null, Modifier.size(18.dp), tint = color)
-            } else {
-                Text(
-                    String.format(Locale.ROOT, "%02d", step.ordinal + 1),
-                    color = color,
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                )
-            }
-            if (showTitle) {
-                Text(
-                    name,
-                    modifier = Modifier.weight(1f, fill = false),
-                    color = color,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                )
-            }
+        if (showTitle) {
+            Text(
+                name, modifier = Modifier.padding(bottom = 4.dp), color = color,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            )
         }
-        Box(Modifier.fillMaxWidth().height(3.dp).background(if (step > current) Firma.strong else color, CircleShape))
+        Box(Modifier.fillMaxWidth().height(2.dp).background(if (active) Firma.accent else Firma.border, CircleShape))
     }
 }
 
@@ -134,11 +112,12 @@ private fun StepIndicator(step: HomeStep, current: HomeStep, showTitle: Boolean,
 @Composable
 internal fun HomePanel(identity: @Composable () -> Unit, content: @Composable () -> Unit) {
     val inShell = LocalShellSlots.current != null
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(26.dp)
     val frame = if (!inShell) Modifier else {
-        Modifier.fillMaxWidth().background(Firma.surface, shape).border(1.dp, Firma.border, shape)
+        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Firma.elevated, Firma.surface)), shape)
+            .border(1.dp, Firma.border, shape)
     }
-    val gutter = if (inShell) Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp) else Modifier
+    val gutter = if (inShell) Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp) else Modifier
     Column(frame.testTag("home-credential-sheet")) {
         identity()
         Column(gutter) { content() }
@@ -159,17 +138,21 @@ internal fun CertificateTools(state: CertificateUiState) {
 }
 
 @Composable
-internal fun SavedCertificateShelf(state: CertificateUiState) {
+internal fun SavedCertificateShelf(state: CertificateUiState, onContinue: () -> Unit) {
     val saved = LocalSavedCertificates.current?.state ?: return
     val needsAttention = saved.error != null || saved.keyDeletionPending || saved.activeKey != null
     var expanded by remember(state) { mutableStateOf(false) }
-    if (!needsAttention) {
+    val showShortcuts = state is CertificateUiState.Unlocked ||
+        (state is CertificateUiState.Locked && !state.revocationPending && state.choices.isEmpty())
+    if (!needsAttention && showShortcuts) {
+        HomeShortcuts(expanded, { expanded = !expanded }, onContinue)
+    } else if (!needsAttention) {
         TextButton(
             onClick = { expanded = !expanded },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("shell-saved-certificates")
                 .semantics { selected = expanded },
         ) {
-            Icon(painterResource(R.drawable.ic_ui_certificate), null, Modifier.size(20.dp))
+            Image(painterResource(R.drawable.cobre_cards), null, Modifier.size(38.dp))
             Text(
                 stringResource(R.string.v15_shell_other_certificates),
                 Modifier.weight(1f).padding(horizontal = 10.dp),
@@ -189,26 +172,36 @@ internal fun SavedCertificateShelf(state: CertificateUiState) {
 @Composable
 internal fun SessionFooter(lock: () -> Unit) {
     val timer = LocalCountdown.current?.value
-    val favorites = LocalFavorites.current
-    if (favorites.isNotEmpty()) QuickRail(favorites)
     val remaining: @Composable (Modifier) -> Unit = { modifier ->
-        Text(
-            if (timer != null) stringResource(R.string.v15_shell_remaining, timer)
-            else stringResource(R.string.certificate_status_unlocked_copy),
-            modifier = modifier.testTag("home-remaining"),
-            color = Firma.secondary,
-            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-        )
-    }
-    val button = @Composable {
-        TextButton(onClick = lock, modifier = Modifier.heightIn(min = 48.dp).testTag("home-lock")) {
-            Icon(painterResource(R.drawable.ic_ui_lock), null, Modifier.size(18.dp))
-            Text(stringResource(R.string.v15_shell_lock), Modifier.padding(start = 5.dp))
+        Row(
+            modifier, verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (timer != null) {
+                Icon(painterResource(R.drawable.ic_ui_history), null, Modifier.size(28.dp), tint = Firma.accentText)
+            }
+            val type = if (timer != null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall
+            Text(
+                if (timer != null) stringResource(R.string.v15_shell_remaining, timer)
+                else stringResource(R.string.certificate_status_unlocked_copy),
+                modifier = Modifier.testTag("home-remaining"),
+                color = JuntaInk,
+                style = type.copy(fontFeatureSettings = "tnum"),
+            )
         }
     }
-    HorizontalDivider(Modifier.padding(top = 10.dp), color = Firma.subtle)
+    val button = @Composable {
+        TextButton(
+            onClick = lock,
+            modifier = Modifier.heightIn(min = 48.dp).cobrePress().testTag("home-lock")
+                .background(Firma.recess, RoundedCornerShape(16.dp)),
+        ) {
+            Icon(painterResource(R.drawable.ic_ui_lock), null, Modifier.size(18.dp), tint = JuntaInk)
+            Text(stringResource(R.string.v15_shell_lock), Modifier.padding(start = 5.dp), color = JuntaInk)
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        if (maxWidth < 246.dp * LocalDensity.current.fontScale) {
+        if (maxWidth < 280.dp * LocalDensity.current.fontScale) {
             Column { remaining(Modifier); button() }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -220,7 +213,9 @@ internal fun SessionFooter(lock: () -> Unit) {
 }
 
 @Composable
-private fun QuickRail(favorites: List<ShellFavorite>) {
+internal fun HomeFavorites() {
+    val favorites = LocalFavorites.current
+    if (favorites.isEmpty()) return
     val state = rememberLazyListState()
     val edge = Firma.surface
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
@@ -247,7 +242,7 @@ private fun QuickRail(favorites: List<ShellFavorite>) {
             items(favorites) { favorite ->
                 TextButton(
                     onClick = favorite.open,
-                    modifier = Modifier.heightIn(min = 48.dp).background(Firma.elevated, CircleShape)
+                    modifier = Modifier.heightIn(min = 48.dp).cobrePress().background(Firma.elevated, CircleShape)
                         .border(1.dp, Firma.border, CircleShape),
                 ) {
                     Icon(painterResource(R.drawable.ic_ui_star), null, Modifier.size(16.dp), tint = Firma.accentText)

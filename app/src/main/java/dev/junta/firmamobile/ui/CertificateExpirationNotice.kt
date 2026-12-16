@@ -39,6 +39,7 @@ internal fun CertificateExpirationNotice(
     summary: CertificateSummary,
     snapshot: CertificateClockSnapshot,
     modifier: Modifier = Modifier,
+    expiryPrinted: Boolean = false,
 ) {
     val notice = snapshot.validity(summary).lifecycleNotice() ?: return
     val instant = if (notice == Wave12CertLifecyclePresentation.StartsLater) summary.validFrom else summary.validUntil
@@ -51,6 +52,7 @@ internal fun CertificateExpirationNotice(
     val exactTime = remember(instant, snapshot.zone) { PreciseNoticeTime.withZone(snapshot.zone).format(instant) }
     val detail = notice.detailResource()
     val spokenDetail = presentation.text(detail, exactTime)
+    val printedDetail = notice.printedDetail(presentation, timestamp, expiryPrinted)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -86,13 +88,24 @@ internal fun CertificateExpirationNotice(
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                presentation.text(detail, timestamp),
+                printedDetail,
                 modifier = Modifier.fillMaxWidth().semantics { text = AnnotatedString(spokenDetail) },
                 color = JuntaMutedInk,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
     }
+}
+
+private fun Wave12CertLifecyclePresentation.printedDetail(
+    presentation: HomeLocalePresentation,
+    timestamp: String,
+    expiryPrinted: Boolean,
+): String = when {
+    !expiryPrinted || this == Wave12CertLifecyclePresentation.StartsLater ->
+        presentation.text(detailResource(), timestamp)
+    this == Wave12CertLifecyclePresentation.Expired -> presentation.text(R.string.home_recovery_renew)
+    else -> presentation.text(R.string.cobre_renew_prompt)
 }
 
 private val PreciseNoticeTime = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss XXX", Locale.ROOT)

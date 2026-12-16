@@ -64,6 +64,8 @@ import dev.junta.firmamobile.ui.Wave17PracticalHelpLink
 import dev.junta.firmamobile.ui.effectiveHomeLocale
 import dev.junta.firmamobile.ui.theme.Firma
 import dev.junta.firmamobile.ui.theme.FirmaChrome
+import dev.junta.firmamobile.ui.theme.JuntaPaper
+import dev.junta.firmamobile.ui.theme.cobrePress
 import dev.junta.firmamobile.ui.theme.JuntaInk
 import java.util.Locale
 
@@ -95,6 +97,7 @@ internal fun ShellDialogs(sheet: ShellSheet?, state: FirmaShellState, controls: 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SecureSheet(title: Int, dismiss: () -> Unit, content: @Composable () -> Unit) {
+    val sheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     val body = @Composable {
         FilterObscuredTouches()
         Column(Modifier.fillMaxWidth().padding(horizontal = FirmaChrome.gutter, vertical = 8.dp)) {
@@ -102,7 +105,7 @@ private fun SecureSheet(title: Int, dismiss: () -> Unit, content: @Composable ()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(title), Modifier.weight(1f).semantics { heading() },
-                    color = JuntaInk, style = MaterialTheme.typography.titleLarge,
+                    color = JuntaInk, style = MaterialTheme.typography.headlineSmall,
                 )
                 TextButton(onClick = dismiss, modifier = Modifier.heightIn(min = FirmaChrome.touch)) {
                     Text(stringResource(R.string.v15_shell_close))
@@ -121,8 +124,8 @@ private fun SecureSheet(title: Int, dismiss: () -> Unit, content: @Composable ()
         ) {
             Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
                 Surface(
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                    color = Firma.surface,
+                    shape = sheetShape,
+                    color = JuntaPaper,
                     content = body,
                 )
             }
@@ -130,7 +133,8 @@ private fun SecureSheet(title: Int, dismiss: () -> Unit, content: @Composable ()
     } else {
         ModalBottomSheet(
             onDismissRequest = dismiss,
-            containerColor = Firma.surface,
+            shape = sheetShape,
+            containerColor = JuntaPaper,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
         ) {
@@ -150,13 +154,16 @@ private fun SettingsOptions(controls: ShellControls) {
         SettingOption(R.string.v15_shell_light, prefs.theme == AppTheme.Light) { controls.selectTheme(AppTheme.Light) }
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = FirmaChrome.touch).testTag("shell-motion").toggleable(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("shell-motion").cobrePress()
+            .background(Firma.surface, MaterialTheme.shapes.medium).toggleable(
             prefs.reduceMotion, role = Role.Switch, onValueChange = controls::toggleMotion,
         ).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(R.string.v15_shell_motion), Modifier.weight(1f), color = JuntaInk)
-        key(prefs.reduceMotion) { Switch(prefs.reduceMotion, onCheckedChange = null) }
+        key(if (LocalReduceMotion.current) prefs.reduceMotion else null) {
+            Switch(prefs.reduceMotion, onCheckedChange = null)
+        }
     }
     if (controls.saveFailed) {
         Text(stringResource(R.string.v15_shell_save_error), color = MaterialTheme.colorScheme.error)
@@ -233,7 +240,7 @@ private fun changeLanguage(context: Context, language: FirmaLanguage?): Boolean 
 @Composable
 private fun ChoiceGroup(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(Firma.recess, MaterialTheme.shapes.large)
+        Modifier.fillMaxWidth().background(Firma.surface, MaterialTheme.shapes.large)
             .padding(4.dp).selectableGroup(),
         content = content,
     )
@@ -242,10 +249,11 @@ private fun ChoiceGroup(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun SettingOption(label: Int, selected: Boolean, enabled: Boolean = true, action: () -> Unit) {
     val active = selected && enabled
-    val fill = if (active) Firma.surface else Firma.recess
+    val fill = if (active) Firma.accentSoft else Firma.surface
     Row(
         Modifier.fillMaxWidth().heightIn(min = FirmaChrome.touch).clip(MaterialTheme.shapes.medium)
-            .background(fill).selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = action)
+            .background(fill).cobrePress(enabled)
+            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = action)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -1,9 +1,15 @@
 package dev.junta.firmamobile.ui.assistant
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -12,12 +18,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -37,12 +46,15 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R.string as S
 import dev.junta.firmamobile.ui.FilterObscuredTouches
+import dev.junta.firmamobile.ui.shell.LocalReduceMotion
+import dev.junta.firmamobile.ui.theme.LocalFirmaColors
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val STEP_SIZE = 2
+private const val STEP_RISE_MS = 180
 
 /** The form's lifetime is the open dialog. A new choice invalidates its old branch immediately. */
 private class Wizard(private val tool: AssistantTool) {
@@ -54,6 +66,7 @@ private class Wizard(private val tool: AssistantTool) {
     var busy by mutableStateOf(false)
         private set
     private val pages get() = tool.activeFields(fields).chunked(STEP_SIZE)
+    val pageCount get() = pages.size
     val current get() = pages[page]
     val complete get() = current.all { it.accepts(text(it)) }
     val last get() = page == pages.lastIndex
@@ -97,12 +110,12 @@ internal fun AssistantWizard(tool: AssistantTool, onDismiss: () -> Unit, portal:
         FilterObscuredTouches()
         Surface(
             modifier = Modifier.imePadding().padding(12.dp).widthIn(max = 520.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(26.dp), color = LocalFirmaColors.current.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             key(state.page, state.result) {
                 Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
+                    Modifier.verticalScroll(rememberScrollState()).stepRise().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     TextButton(
@@ -128,12 +141,27 @@ internal fun AssistantWizard(tool: AssistantTool, onDismiss: () -> Unit, portal:
 }
 
 @Composable
+private fun Modifier.stepRise(): Modifier {
+    if (LocalReduceMotion.current) return this
+    val offset = remember { Animatable(1f) }
+    LaunchedEffect(offset) { offset.animateTo(0f, tween(STEP_RISE_MS)) }
+    return graphicsLayer { translationY = 8.dp.toPx() * offset.value }
+}
+
+@Composable
 private fun Questions(state: Wizard) {
     val scope = rememberCoroutineScope()
+    val colors = LocalFirmaColors.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(state.pageCount) { index ->
+            val color = if (index <= state.page) colors.accentText else colors.border
+            Spacer(Modifier.weight(1f).height(5.dp).background(color, RoundedCornerShape(5.dp)))
+        }
+    }
     Text(
         stringResource(S.va_step, state.page + 1),
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        style = MaterialTheme.typography.labelLarge,
+        style = MaterialTheme.typography.labelLarge, color = colors.accentText,
     )
     state.current.forEach { field ->
         key(field.label) {
@@ -149,6 +177,7 @@ private fun Questions(state: Wizard) {
         onClick = { scope.launch { state.advance() } },
         enabled = state.complete && !state.busy,
         modifier = action("next"),
+        colors = ButtonDefaults.buttonColors(containerColor = colors.keyOrange, contentColor = colors.keyOrangeInk),
     ) { Text(stringResource(label)) }
 }
 
@@ -157,11 +186,15 @@ private fun Findings(report: Report) {
     Text(
         stringResource(S.va_result),
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("assistant-result"),
-        style = MaterialTheme.typography.titleLarge,
+        style = MaterialTheme.typography.titleLarge, color = LocalFirmaColors.current.accentText,
     )
     report.note?.let { Muted(it) }
     report.lines.forEach { line ->
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            Modifier.fillMaxWidth().background(LocalFirmaColors.current.elevated, RoundedCornerShape(16.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(stringResource(line.label), style = MaterialTheme.typography.titleSmall)
             line.localized?.let { Text(stringResource(it)) }
             if (line.content.isNotEmpty()) {

@@ -56,11 +56,24 @@ class VisualResourceContractTest {
         assertTrue(foregroundBounds.bounds.top > foregroundBounds.viewportHeight / 4)
     }
 
+    @Test
+    fun bothLauncherLayersUseOneUnbrokenLetterWithoutStatusDots() {
+        val color = vectorPathBounds(R.drawable.ic_launcher_foreground)
+        val mono = vectorPathBounds(R.drawable.ic_launcher_monochrome)
+        assertEquals(color, mono)
+        assertEquals(1, color.paths.size)
+        assertEquals(1, color.paths.single().count { it == 'M' || it == 'm' })
+        assertTrue(color.bounds.height() > color.viewportHeight / 3)
+        assertTrue(color.bounds.right < color.viewportWidth * 0.75f)
+        assertTrue(color.bounds.bottom < color.viewportHeight * 0.75f)
+    }
+
     private fun vectorPathBounds(resourceId: Int): VectorBounds {
         val parser = RuntimeEnvironment.getApplication().resources.getXml(resourceId)
         var viewportWidth = -1f
         var viewportHeight = -1f
         val combinedBounds = RectF()
+        val paths = mutableListOf<String>()
         var hasPath = false
         while (parser.eventType != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
             if (parser.eventType == org.xmlpull.v1.XmlPullParser.START_TAG) {
@@ -71,6 +84,7 @@ class VisualResourceContractTest {
                     }
                     "path" -> {
                         val pathData = checkNotNull(parser.getAttributeValue(ANDROID_NS, "pathData"))
+                        paths.add(pathData)
                         val path = checkNotNull(PathParser.createPathFromPathData(pathData))
                         val pathBounds = RectF()
                         path.computeBounds(pathBounds, true)
@@ -83,13 +97,14 @@ class VisualResourceContractTest {
         }
         parser.close()
         check(viewportWidth > 0f && viewportHeight > 0f && hasPath)
-        return VectorBounds(viewportWidth, viewportHeight, RectF(combinedBounds))
+        return VectorBounds(viewportWidth, viewportHeight, RectF(combinedBounds), paths)
     }
 
     private data class VectorBounds(
         val viewportWidth: Float,
         val viewportHeight: Float,
         val bounds: RectF,
+        val paths: List<String>,
     )
 
     private companion object {

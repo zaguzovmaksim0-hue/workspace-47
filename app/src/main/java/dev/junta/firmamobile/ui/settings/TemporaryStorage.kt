@@ -1,6 +1,7 @@
 package dev.junta.firmamobile.ui.settings
 
 import android.text.format.Formatter
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,7 +42,11 @@ internal fun TemporaryStorage() {
             stringResource(if (clean) R.string.v15_cert_after else R.string.v15_cert_before, size)
         }
     }
-    Text(reported, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    Text(
+        reported,
+        Modifier.maintenanceNote().semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.titleMedium,
+    )
     Text(stringResource(R.string.v15_cert_storage_scope))
     if (!clean && plan is CachePlan) {
         OutlinedButton({ plan = null; clean = true }, actionLine) { Text(stringResource(R.string.v15_cert_clean)) }

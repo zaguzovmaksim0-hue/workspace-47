@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -38,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
+import dev.junta.firmamobile.ui.theme.JuntaPaper
 import dev.junta.firmamobile.network.ConnectivityDiagnosticResult
 import dev.junta.firmamobile.network.ConnectivityDiagnosticTarget
 import dev.junta.firmamobile.network.ConnectivityPhase
@@ -85,9 +87,9 @@ internal fun BrowserConnectivityDiagnosticsSheet(
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth(),
-            shape = AlertDialogDefaults.shape,
-            color = AlertDialogDefaults.containerColor,
-            tonalElevation = AlertDialogDefaults.TonalElevation,
+            shape = ConsentPanelShape,
+            color = JuntaPaper,
+            contentColor = JuntaInk,
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -132,7 +134,9 @@ private fun ConnectivitySummaryBody(
     result: ConnectivityDiagnosticResult?,
 ) {
     ConnectivitySummary(result)
-    target?.let { Text(it.host, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium) }
+    target?.let {
+        Text(it.host, Modifier.fillMaxWidth(), color = Firma.accentText, style = MaterialTheme.typography.titleMedium)
+    }
     Text(
         stringResource(R.string.connectivity_scope),
         modifier = Modifier.fillMaxWidth(),

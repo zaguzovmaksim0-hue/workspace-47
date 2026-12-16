@@ -1,22 +1,30 @@
 package dev.junta.firmamobile.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import dev.junta.firmamobile.testing.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.ui.theme.JuntaFirmaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
@@ -28,6 +36,31 @@ import org.robolectric.annotation.SQLiteMode
 class BrowserChromeComponentsTest {
     @get:Rule
     val rule = createComposeRule()
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h700dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun addressDecorationYieldsSpaceToTheHostWhenTheToolbarNarrows() {
+        val width = mutableStateOf(280.dp)
+        val host = "administracion.example"
+        rule.setContent {
+            JuntaFirmaTheme { BrowserAddressPill(host, Modifier.width(width.value).testTag("pill")) }
+        }
+        val pill = rule.onNodeWithTag("pill")
+        val label = rule.onNodeWithTag(BROWSER_ADDRESS_LABEL_TAG)
+        val wide = pill.getUnclippedBoundsInRoot()
+        val shortLabel = label.assertTextEquals(host).getUnclippedBoundsInRoot()
+        // The centered group includes the 17dp globe and 9dp gap to the left of the address.
+        val left = shortLabel.left - wide.left
+        val right = wide.right - shortLabel.right
+        assertEquals(26f, (left - right).value, 1f)
+
+        rule.runOnIdle { width.value = 80.dp }
+        val narrow = pill.getUnclippedBoundsInRoot()
+        val longLabel = label.assertIsDisplayed().assertTextEquals(host).getUnclippedBoundsInRoot()
+        assertEquals(4.dp, longLabel.left - narrow.left)
+        assertEquals(4.dp, narrow.right - longLabel.right)
+    }
 
     @Test
     fun noticeBannerIsAnAssertiveLiveRegion() {

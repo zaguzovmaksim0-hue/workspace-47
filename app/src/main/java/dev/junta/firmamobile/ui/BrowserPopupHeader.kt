@@ -29,6 +29,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.junta.firmamobile.R
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
+import dev.junta.firmamobile.ui.theme.JuntaPaper
 
 private val CompactPopupWidth = 400.dp
 private val PopupHeaderHorizontalPadding = 8.dp
@@ -38,7 +41,12 @@ private const val WIDE_CLOSE_WIDTH_FRACTION = 0.55f
 /** Only show a host supplied by the popup owner; a parent or guessed destination is not its identity. */
 @Composable
 internal fun BrowserPopupHeader(host: String? = null, onClose: () -> Unit) {
-    Surface(modifier = Modifier.fillMaxWidth().testTag("browser-popup-header")) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("browser-popup-header"),
+        color = JuntaPaper,
+        contentColor = JuntaInk,
+        shadowElevation = 1.dp,
+    ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val outerWidth = maxWidth
             val availableWidth = (outerWidth - PopupHeaderHorizontalPadding * 2).coerceAtLeast(0.dp)
@@ -68,7 +76,7 @@ private fun PopupIdentity(host: String?, modifier: Modifier) {
             style = MaterialTheme.typography.titleSmall,
         )
         host?.let {
-            Text(it, modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall)
+            Text(it, Modifier.fillMaxWidth(), color = Firma.accentText, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

@@ -6,9 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
@@ -25,10 +26,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
+import dev.junta.firmamobile.ui.theme.JuntaPaper
 
 private const val LARGE_CONSENT_FONT_SCALE = 1.5f
 private const val NARROW_CONSENT_WIDTH_DP = 360
 private const val SHORT_CONSENT_HEIGHT_DP = 480
+
+internal val ConsentPanelShape = RoundedCornerShape(30.dp)
+
+@Composable
+internal fun consentButtonColors() = ButtonDefaults.buttonColors(
+    containerColor = Firma.keyOrange,
+    contentColor = Firma.keyOrangeInk,
+)
 
 internal data class ConsentDialogLayout(
     val compact: Boolean,
@@ -115,9 +127,9 @@ internal fun AccessibleConsentDialog(
     modifier: Modifier = Modifier,
     properties: DialogProperties = DialogProperties(),
     icon: (@Composable () -> Unit)? = null,
-    shape: Shape = AlertDialogDefaults.shape,
-    containerColor: Color = AlertDialogDefaults.containerColor,
-    tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
+    shape: Shape = ConsentPanelShape,
+    containerColor: Color = JuntaPaper,
+    tonalElevation: Dp = 0.dp,
     bodyModifier: Modifier = Modifier,
 ) {
     val configuration = LocalConfiguration.current
@@ -144,6 +156,9 @@ internal fun AccessibleConsentDialog(
         properties = properties,
         shape = shape,
         containerColor = containerColor,
+        titleContentColor = JuntaInk,
+        textContentColor = JuntaInk,
+        iconContentColor = Firma.accentText,
         tonalElevation = tonalElevation,
         icon = if (scrollHeading) null else icon,
         title = if (scrollHeading) null else headingContent,

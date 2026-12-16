@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -38,7 +41,10 @@ import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.OperationKind
 import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.effectiveHomeLocale
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
 import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+import dev.junta.firmamobile.ui.theme.cobrePress
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -60,10 +66,17 @@ internal fun journalFilters(
             val count = stringResource(R.string.wave11_journal_chip_count, counts.getValue(filter))
             FilterChip(
                 selected = filter == selected,
+                shape = CircleShape,
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = Firma.elevated,
+                    labelColor = JuntaInk,
+                    selectedContainerColor = Firma.keyOrange,
+                    selectedLabelColor = Firma.keyOrangeInk,
+                ),
                 onClick = { onSelect(filter) },
                 label = { Text(AnnotatedString(stringResource(journalFilterResource(filter))), modifier = width) },
-                modifier = width.heightIn(min = 48.dp).testTag("verification-journal-filter-${filter.name}")
-                    .semantics { stateDescription = count },
+                modifier = width.heightIn(min = 48.dp).cobrePress()
+                    .testTag("verification-journal-filter-${filter.name}").semantics { stateDescription = count },
             )
         }
         if (selected != VerificationJournalFilter.ALL) {
@@ -136,14 +149,14 @@ internal fun journalActions(state: VerificationJournalState, onExport: () -> Uni
 internal fun journalClearConfirmation(totalCount: Int, onCancel: () -> Unit, onConfirm: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant, JuntaFieldShape)
+            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(20.dp))
             .padding(12.dp)
             .testTag("verification-journal-clear-confirmation"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             stringResource(R.string.wave15_journal_clear_warning, totalCount),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onErrorContainer,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
@@ -174,8 +187,10 @@ internal fun journalDaySelector(
     Box(modifier = Modifier.fillMaxWidth()) {
         OutlinedButton(
             onClick = { expanded = true },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("verification-journal-day-selector"),
-            shape = JuntaFieldShape,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).cobrePress()
+                .testTag("verification-journal-day-selector"),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = JuntaInk, containerColor = Firma.elevated),
         ) {
             Text(
                 AnnotatedString(stringResource(
@@ -233,8 +248,10 @@ internal object JournalKindSelector {
         Box(modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
                 onClick = { expanded = true },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("verification-journal-kind-selector"),
-                shape = JuntaFieldShape,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).cobrePress()
+                    .testTag("verification-journal-kind-selector"),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = JuntaInk, containerColor = Firma.elevated),
             ) {
                 Text(
                     AnnotatedString(stringResource(
@@ -273,7 +290,10 @@ internal fun journalEmptyState(
         day == JournalDayFilter.All -> R.string.verification_journal_filter_empty
         else -> R.string.wave18_journal_day_empty
     }
-    Text(stringResource(message), color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium)
+    Text(
+        stringResource(message), color = JuntaMutedInk, style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.fillMaxWidth().background(Firma.elevated, RoundedCornerShape(20.dp)).padding(14.dp),
+    )
     if (hasActiveFilters || view.isFilterEmpty) {
         TextButton(
             onClick = onReset,

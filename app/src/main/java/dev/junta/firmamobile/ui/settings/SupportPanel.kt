@@ -50,7 +50,7 @@ internal fun SupportPanel(journal: OperationJournalSnapshot?, busy: Boolean) {
     val description = if (journal == null) Modifier else {
         Modifier.semantics { stateDescription = voice.history(journal) }
     }
-    Text(stringResource(R.string.v15_cert_report_scope), description)
+    Text(stringResource(R.string.v15_cert_report_scope), description.maintenanceNote())
     var state by remember { mutableStateOf(Saving.READY) }
     var inviteFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -61,7 +61,9 @@ internal fun SupportPanel(journal: OperationJournalSnapshot?, busy: Boolean) {
             val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             if (state == Saving.DONE) Text(stringResource(R.string.v15_cert_saved), status)
             if (state == Saving.FAILED) Text(stringResource(R.string.v15_cert_failed), status)
-            Button({ state = Saving.PICKING }, actionLine) { Text(stringResource(R.string.v15_cert_save)) }
+            Button({ state = Saving.PICKING }, actionLine, colors = maintenanceButtonColors()) {
+                Text(stringResource(R.string.v15_cert_save))
+            }
         }
     }
     TextButton(

@@ -6,9 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -41,11 +42,14 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.LocalOutcome
 import dev.junta.firmamobile.ui.ConsentDialogActions
-import dev.junta.firmamobile.ui.JuntaFieldShape
 import dev.junta.firmamobile.ui.JuntaIconBubble
 import dev.junta.firmamobile.ui.JuntaTone
 import dev.junta.firmamobile.ui.compactConsentLayout
 import dev.junta.firmamobile.ui.consentActionModifier
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
+import dev.junta.firmamobile.ui.theme.JuntaMutedInk
+import dev.junta.firmamobile.ui.theme.cobrePress
 
 private const val COMPACT_HEIGHT_DP = 360
 
@@ -87,7 +91,7 @@ internal fun OfflineVerificationDialog(
             Button(
                 onClick = controller::verify,
                 enabled = state.canVerify,
-                shape = JuntaFieldShape,
+                colors = verificationButtonColors(),
                 modifier = offlineActionModifier("offline-verification-verify", compact),
             ) { OfflineActionLabel(R.string.offline_verification_verify, compact) }
         }
@@ -110,7 +114,9 @@ internal fun OfflineVerificationDialog(
             modifier = Modifier.testTag("offline-verification-dialog"),
             onDismissRequest = close,
             properties = properties,
-            icon = { JuntaIconBubble(iconRes = R.drawable.ic_ui_verify, tone = JuntaTone.MINT) },
+            containerColor = Firma.surface,
+            shape = RoundedCornerShape(28.dp),
+            icon = { JuntaIconBubble(iconRes = R.drawable.ic_ui_v15_doc_verify, tone = JuntaTone.MINT) },
             title = { OfflineVerificationTitle() },
             text = content,
             confirmButton = confirm,
@@ -135,19 +141,19 @@ private fun CompactOfflineVerificationDialog(
                 .padding(horizontal = if (properties.usePlatformDefaultWidth) 0.dp else 12.dp)
                 .fillMaxWidth()
                 .testTag("offline-verification-dialog"),
-            shape = AlertDialogDefaults.shape,
-            color = AlertDialogDefaults.containerColor,
-            tonalElevation = AlertDialogDefaults.TonalElevation,
+            shape = RoundedCornerShape(24.dp),
+            color = Firma.surface,
+            contentColor = JuntaInk,
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    JuntaIconBubble(iconRes = R.drawable.ic_ui_verify, tone = JuntaTone.MINT)
+                    JuntaIconBubble(iconRes = R.drawable.ic_ui_v15_doc_verify, tone = JuntaTone.MINT)
                     ProvideTextStyle(MaterialTheme.typography.titleMedium) {
                         OfflineVerificationTitle(Modifier.weight(1f).padding(start = 8.dp))
                     }
                 }
                 Box(Modifier.weight(1f, fill = false).fillMaxWidth()) {
-                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+                    CompositionLocalProvider(LocalContentColor provides JuntaMutedInk) {
                         ProvideTextStyle(MaterialTheme.typography.bodyMedium) { content() }
                     }
                 }
@@ -161,6 +167,7 @@ private fun CompactOfflineVerificationDialog(
 private fun OfflineVerificationTitle(modifier: Modifier = Modifier) {
     Text(
         text = AnnotatedString(stringResource(R.string.signature_verification_title)),
+        color = JuntaInk,
         textAlign = TextAlign.Center,
         modifier = modifier.testTag("offline-verification-title").semantics { heading() },
     )
@@ -170,7 +177,7 @@ private fun OfflineVerificationTitle(modifier: Modifier = Modifier) {
 private fun OfflineVerificationClose(close: () -> Unit, primary: Boolean, compact: Boolean) {
     val modifier = offlineActionModifier("offline-verification-close", compact)
     if (primary) {
-        Button(onClick = close, shape = JuntaFieldShape, modifier = modifier) {
+        Button(onClick = close, colors = verificationButtonColors(), modifier = modifier) {
             OfflineActionLabel(R.string.offline_verification_close, compact)
         }
     } else {
@@ -182,7 +189,13 @@ private fun OfflineVerificationClose(close: () -> Unit, primary: Boolean, compac
 
 @Composable
 private fun offlineActionModifier(tag: String, compact: Boolean): Modifier =
-    consentActionModifier(if (compact) Modifier.fillMaxWidth().testTag(tag) else Modifier.testTag(tag))
+    consentActionModifier(if (compact) Modifier.fillMaxWidth().testTag(tag) else Modifier.testTag(tag)).cobrePress()
+
+@Composable
+internal fun verificationButtonColors() = ButtonDefaults.buttonColors(
+    containerColor = Firma.keyOrange,
+    contentColor = Firma.keyOrangeInk,
+)
 
 @Composable
 private fun OfflineActionLabel(label: Int, compact: Boolean) {
@@ -207,7 +220,8 @@ internal fun offlineVerificationStageRes(state: OfflineVerificationState): Int =
 internal fun OfflineVerificationStage(state: OfflineVerificationState) {
     Text(
         text = stringResource(offlineVerificationStageRes(state)),
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleSmall,
+        color = JuntaInk,
         modifier = Modifier
             .testTag(if (state.busy) "offline-verification-progress" else "offline-verification-stage")
             .semantics {

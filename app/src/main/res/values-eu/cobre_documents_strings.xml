@@ -1,0 +1,8 @@
+<resources>
+    <string name="cobre_documents_copy">Sinatutako kopia</string>
+    <string name="cobre_documents_home">Joan hasierara</string>
+    <string name="cobre_documents_offline">Konexiorik gabe</string>
+    <string name="cobre_documents_journal">Egunkaria</string>
+    <string name="cobre_documents_session">Saio hau</string>
+    <string name="cobre_documents_tools">Tresnak</string>
+</resources>

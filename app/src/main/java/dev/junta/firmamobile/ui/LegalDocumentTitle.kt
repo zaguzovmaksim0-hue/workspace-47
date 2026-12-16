@@ -13,6 +13,8 @@ private val legalTitleResources = mapOf(
     "legal/project-notice.txt" to R.string.legal_title_project_notice,
     "legal/components.txt" to R.string.legal_title_components,
     "legal/upstream/Apache-2.0.txt" to R.string.legal_title_apache,
+    "legal/upstream/onest-OFL.txt" to R.string.legal_title_onest,
+    "legal/upstream/instrument-serif-OFL.txt" to R.string.legal_title_instrument_serif,
     "legal/upstream/liberation-LICENSE.txt" to R.string.legal_title_liberation,
     "legal/upstream/pdfbox-LICENSE.txt" to R.string.legal_title_pdfbox_license,
     "legal/upstream/pdfbox-NOTICE.txt" to R.string.legal_title_pdfbox_notice,

@@ -1,10 +1,13 @@
 package dev.junta.firmamobile.ui.history
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -22,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -32,8 +36,8 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.history.InMemoryOperationJournal
 import dev.junta.firmamobile.ui.ConsentDialogLayout
-import dev.junta.firmamobile.ui.JuntaIconBubble
-import dev.junta.firmamobile.ui.JuntaTone
+import dev.junta.firmamobile.ui.theme.Firma
+import dev.junta.firmamobile.ui.theme.JuntaInk
 
 @Composable
 internal fun verificationJournalDialog(journal: InMemoryOperationJournal, onDismiss: () -> Unit) {
@@ -73,7 +77,7 @@ internal fun verificationJournalDialog(
         screenHeightDp = configuration.screenHeightDp,
     ).scrollHeading
     val iconContent: @Composable () -> Unit = {
-        JuntaIconBubble(iconRes = R.drawable.ic_ui_history, tone = JuntaTone.VIOLET)
+        Image(painterResource(R.drawable.cobre_calendar), contentDescription = null, modifier = Modifier.size(48.dp))
     }
     val titleContent: @Composable () -> Unit = {
         Text(
@@ -89,6 +93,9 @@ internal fun verificationJournalDialog(
     }
     AlertDialog(
         modifier = Modifier.testTag("verification-journal-dialog"),
+        containerColor = Firma.surface,
+        titleContentColor = JuntaInk,
+        shape = RoundedCornerShape(28.dp),
         onDismissRequest = close,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         icon = if (scrollHeading) null else iconContent,

@@ -10,11 +10,15 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -52,24 +56,27 @@ class V15DocumentWorkbenchTest {
     private val unlocked = mutableStateOf(false)
 
     @Test
-    fun twoChoicesShareARowOnlyWhenTheyFitAndNeverOverlapCertificateOrHistory() {
+    fun fullWidthSigningPrecedesAdaptiveVerificationAndHistoryWithoutOverlappingCertificate() {
         render()
         for (size in listOf(412, 360, 320)) {
             for (font in listOf(1f, 1.4f, 2f)) {
                 rule.runOnIdle { width.value = size; scale.value = font }
                 val sign = bounds("open-document-sign")
                 val verify = bounds("open-offline-verification")
+                val history = bounds("open-verification-journal")
+                assertTrue(verify.top >= sign.bottom + 12.dp)
+                assertEquals(sign.left, verify.left)
+                assertEquals(sign.right, history.right)
                 if (size >= 360 && font == 1f) {
-                    assertEquals(sign.top, verify.top)
-                    assertEquals(sign.bottom, verify.bottom)
-                    assertTrue(verify.left >= sign.right + 12.dp)
+                    assertEquals(verify.top, history.top)
+                    assertEquals(verify.bottom, history.bottom)
+                    assertTrue(history.left >= verify.right + 12.dp)
                 } else {
-                    assertTrue(verify.top >= sign.bottom + 12.dp)
-                    assertEquals(sign.left, verify.left)
-                    assertEquals(sign.right, verify.right)
+                    assertTrue(history.top >= verify.bottom + 12.dp)
+                    assertEquals(verify.left, history.left)
+                    assertEquals(verify.right, history.right)
                 }
-                assertTrue(sign.top >= bounds("open-verification-journal").bottom + 12.dp)
-                assertTrue(bounds("v15-health-card").top >= verify.bottom + 12.dp)
+                assertTrue(bounds("v15-health-card").top >= history.bottom + 12.dp)
                 assertTrue(bounds("dv-shelf-0").top >= bounds("v15-health-card").bottom + 12.dp)
                 assertTrue(bounds("dv-shelf-1").top >= bounds("dv-shelf-0").bottom)
             }
@@ -88,6 +95,24 @@ class V15DocumentWorkbenchTest {
         sign.assertTextContains(label(R.string.dv_sign_hint))
         rule.onNodeWithTag("v15-health-card").performScrollTo().performClick()
         rule.onNodeWithTag("v15-health-details").assertIsDisplayed()
+    }
+
+    @Test
+    fun lockedDeskExplainsAccessAndKeepsOfflineVerificationIndependent() {
+        render()
+        val sign = rule.onNodeWithTag("open-document-sign")
+        sign.assertHasClickAction().assertTextContains(label(R.string.cobre_documents_home))
+        rule.onAllNodes(
+            hasAnyAncestor(hasTestTag("open-document-sign")) and hasClickAction(), useUnmergedTree = true,
+        ).assertCountEquals(0)
+        rule.onNodeWithTag("open-offline-verification").assert(state(R.string.dv_verify_hint))
+            .assertTextContains(label(R.string.cobre_documents_offline)).performClick()
+        rule.onNodeWithTag("offline-verification-dialog").assertIsDisplayed()
+        rule.onNodeWithTag("offline-verification-close").performClick()
+        rule.runOnIdle { unlocked.value = true }
+        sign.assertTextContains(label(R.string.dv_pick_pdf))
+        rule.runOnIdle { unlocked.value = false }
+        sign.assertTextContains(label(R.string.cobre_documents_home))
     }
 
     @Test

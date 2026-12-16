@@ -2,8 +2,8 @@ package dev.junta.firmamobile.catalog
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -15,13 +15,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -48,14 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.junta.firmamobile.R
 import dev.junta.firmamobile.ui.FirmaDivider
-import dev.junta.firmamobile.ui.FirmaEngraved
-import dev.junta.firmamobile.ui.FirmaKey
-import dev.junta.firmamobile.ui.FirmaKeyStyle
 import dev.junta.firmamobile.ui.FirmaLed
 import dev.junta.firmamobile.ui.FirmaLedState
 import dev.junta.firmamobile.ui.FirmaRuleLayout
-import dev.junta.firmamobile.ui.FirmaSectionRule
-import dev.junta.firmamobile.ui.firmaBodyRecess
+import dev.junta.firmamobile.ui.theme.cobrePress
 import dev.junta.firmamobile.ui.firmaMono
 import dev.junta.firmamobile.ui.shell.LocalReduceMotion
 import dev.junta.firmamobile.ui.theme.Firma
@@ -65,11 +59,11 @@ import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 
 private const val EXPANDED_DEGREES = 180f
 private const val GHOST_ROWS = 3
-private val NoticeShape = RoundedCornerShape(16.dp)
+private val NoticeShape = RoundedCornerShape(24.dp)
 
 /**
  * Section rule of the list: the title, a hairline to the edge and the number of services.
- * The long territorial lists fold; their whole rule is the target and the small key shows it.
+ * The long territorial lists fold; their whole heading is the target, including the chevron.
  */
 @Suppress("FunctionNaming")
 @Composable
@@ -86,79 +80,57 @@ internal fun CatalogSectionHeader(
     } else {
         pluralStringResource(R.plurals.catalog_section_service_count, serviceCount, serviceCount)
     }
-    if (onToggle == null) {
-        FirmaSectionRule(
-            label = title,
-            count = serviceCount.toString(),
-            countSpoken = spokenCount,
-            modifier = Modifier.padding(top = 14.dp).heightIn(min = 32.dp),
-        )
-    } else {
-        val count = if (previewCount > 0) "$previewCount / $serviceCount" else serviceCount.toString()
-        CatalogCollapsibleHeader(title, count, spokenCount, expanded, onToggle)
-    }
+    val count = if (previewCount > 0) "$previewCount / $serviceCount" else serviceCount.toString()
+    CatalogSectionRule(title, count, spokenCount, expanded, onToggle)
 }
 
-@Suppress("FunctionNaming", "LongParameterList")
 @Composable
-private fun CatalogCollapsibleHeader(
+private fun CatalogSectionRule(
     title: String,
     count: String,
     spokenCount: String,
     expanded: Boolean,
-    onToggle: () -> Unit,
+    onToggle: (() -> Unit)?,
 ) {
     val expandedState = stringResource(R.string.catalog_section_expanded)
     val collapsedState = stringResource(R.string.catalog_section_collapsed)
     val angle = if (expanded) EXPANDED_DEGREES else 0f
     val rotation = if (LocalReduceMotion.current) angle else animateFloatAsState(angle, label = "section-chevron").value
-    val interaction = remember { MutableInteractionSource() }
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        FirmaRuleLayout(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .semantics(mergeDescendants = true) {
-                    heading()
-                    stateDescription = if (expanded) expandedState else collapsedState
-                }
-                .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onToggle)
-                .padding(vertical = 6.dp),
-            label = {
-                Text(
-                    text = title,
-                    color = JuntaInk,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            },
-            trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = count,
-                        color = JuntaMutedInk,
-                        style = firmaMono(14.sp),
-                        modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(spokenCount) },
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    FirmaKey(
-                        onClick = null,
-                        style = FirmaKeyStyle.LIGHT,
-                        shape = CircleShape,
-                        modifier = Modifier.size(width = 36.dp, height = 39.dp),
-                        interactionSource = interaction,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_ui_expand_more),
-                            contentDescription = null,
-                            tint = Firma.keyLightInk,
-                            modifier = Modifier.size(22.dp).rotate(rotation),
-                        )
-                    }
-                }
-            },
-        )
-        if (!expanded) FirmaDivider()
+    val action = if (onToggle == null) {
+        Modifier
+    } else {
+        Modifier.cobrePress().clickable(role = Role.Button, onClick = onToggle)
     }
+    FirmaRuleLayout(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)
+            .semantics(mergeDescendants = true) {
+                heading()
+                if (onToggle != null) stateDescription = if (expanded) expandedState else collapsedState
+            }
+            .then(action).padding(vertical = 6.dp),
+        label = {
+            Text(text = title, color = JuntaInk, style = MaterialTheme.typography.titleLarge, fontSize = 19.sp)
+        },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = count,
+                    color = JuntaMutedInk,
+                    style = firmaMono(14.sp),
+                    modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(spokenCount) },
+                )
+                if (onToggle != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        painter = painterResource(R.drawable.ic_ui_expand_more),
+                        contentDescription = null,
+                        tint = Firma.accentText,
+                        modifier = Modifier.size(22.dp).rotate(rotation),
+                    )
+                }
+            }
+        },
+    )
 }
 
 /** Busy LED and a few ghost rows, so the list does not jump when the catalog arrives. */
@@ -218,26 +190,24 @@ private fun DrawScope.drawGhostRow(bar: Color, lens: Color, widthFraction: Float
     drawCircle(bar, radius = starRadius, center = Offset(size.width - starRadius - 5.dp.toPx(), size.height / 2))
 }
 
-/** Nothing matched: an engraved magnifier over a short explanation, in a shallow recess. */
+/** Nothing matched: a magnifier and the recovery copy for the current collection. */
 @Suppress("FunctionNaming")
 @Composable
 internal fun CatalogEmptyNotice(title: String, text: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .firmaBodyRecess(NoticeShape, depth = 3.dp)
+            .background(Firma.surface, NoticeShape)
             .padding(horizontal = 20.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FirmaEngraved(size = 52.dp) {
-            Icon(
-                painter = painterResource(R.drawable.ic_ui_search),
-                contentDescription = null,
-                tint = JuntaMutedInk,
-                modifier = Modifier.size(24.dp),
-            )
-        }
+        Icon(
+            painter = painterResource(R.drawable.ic_ui_search),
+            contentDescription = null,
+            tint = Firma.accentText,
+            modifier = Modifier.size(32.dp),
+        )
         Spacer(modifier = Modifier.height(2.dp))
         Text(text = title, color = JuntaInk, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Text(

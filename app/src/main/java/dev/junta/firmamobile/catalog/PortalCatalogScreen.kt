@@ -49,6 +49,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +98,8 @@ import dev.junta.firmamobile.ui.theme.JuntaMutedInk
 import dev.junta.firmamobile.ui.theme.JuntaPaper
 import dev.junta.firmamobile.ui.theme.JuntaPaperElevated
 import dev.junta.firmamobile.ui.theme.JuntaTealDark
+import dev.junta.firmamobile.ui.theme.cobrePress
+import dev.junta.firmamobile.catalog.scenarios.ScenarioPicker
 import dev.junta.firmamobile.catalog.search.CatalogMatchReason
 import dev.junta.firmamobile.catalog.search.CatalogSuggestions
 import dev.junta.firmamobile.ui.shell.LocalShellSlots
@@ -282,8 +285,9 @@ private fun RegionPickerOption(name: String, selected: Boolean, onClick: () -> U
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
+            .cobrePress()
             .clip(JuntaFieldShape)
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else JuntaPaperElevated)
+            .background(if (selected) Firma.accentSoft else Firma.surface)
             .semantics { this.selected = selected }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -293,7 +297,7 @@ private fun RegionPickerOption(name: String, selected: Boolean, onClick: () -> U
         JuntaMonogram(name = name, size = 36.dp)
         Text(
             text = name,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else JuntaInk,
+            color = if (selected) Firma.accentText else JuntaInk,
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.weight(1f),
@@ -410,7 +414,7 @@ private fun locationDialogDismissButton(
 
 private val CatalogShape = RoundedCornerShape(16.dp)
 
-private val SearchShape = RoundedCornerShape(18.dp)
+private val SearchShape = RoundedCornerShape(20.dp)
 private const val COMPACT_SEARCH_WIDTH_DP = 360
 private const val COMPACT_SEARCH_FONT_SCALE = 1.5f
 
@@ -525,15 +529,15 @@ private fun CatalogScreenContent(
             },
         )
     }
+    val filtersExpanded = rememberSaveable { mutableStateOf(false) }
     val expandedSectionKeys = expandedSections.value
     val listContent: LazyListScope.() -> Unit = remember(
-        snapshot, expandedSectionKeys, actions, emptyActions, syncedAddress, focusManager,
+        snapshot, expandedSectionKeys, actions, emptyActions, syncedAddress, focusManager, filtersExpanded,
         onOpenPublicWeb, onBackToCertificate, onChangeRegion, onSelectFilter,
     ) {
         {
             CatalogTopItems(
-                snapshot = snapshot,
-                address = syncedAddress,
+                snapshot = snapshot, address = syncedAddress, filtersExpanded = filtersExpanded,
                 onOpenPublicWeb = onOpenPublicWeb,
                 onHideKeyboard = { focusManager.clearFocus() },
                 onBackToCertificate = onBackToCertificate,
@@ -678,6 +682,7 @@ private data class CatalogListSnapshot(
 private fun LazyListScope.CatalogTopItems(
     snapshot: CatalogListSnapshot,
     address: CatalogAddressController,
+    filtersExpanded: MutableState<Boolean>,
     onOpenPublicWeb: ((java.net.URI) -> Unit)?,
     onHideKeyboard: () -> Unit,
     onBackToCertificate: () -> Unit,
@@ -703,17 +708,27 @@ private fun LazyListScope.CatalogTopItems(
                 onOpenPublicWeb = onOpenPublicWeb,
                 onHideKeyboard = onHideKeyboard,
                 suggestions = snapshot.filters.intent?.suggestions,
+                filters = snapshot.filters,
+                filtersExpanded = filtersExpanded,
             ),
             modifier = Modifier.padding(top = 14.dp),
         )
     }
+    // The search mirror deliberately omits typed URLs. Read the live draft in both lazy items instead.
+    fun showPoster() = snapshot.filters.showGuidePoster(filtersExpanded.value, address.input.text.isNotBlank())
     if (snapshot.filters.intent != null) {
         item(key = "catalog-discovery", contentType = "catalog-discovery") {
-            CatalogDiscoveryTools(snapshot.filters, onSelectFilter, onOpenPublicWeb)
+            val compactGuides = if (showPoster()) null else onOpenPublicWeb
+            CatalogDiscoveryTools(snapshot.filters, onSelectFilter, compactGuides, filtersExpanded)
         }
     }
     item(key = "catalog-filters", contentType = "catalog-filters") {
         CatalogQuickFilters(snapshot.filters, onSelectFilter)
+        if (onOpenPublicWeb != null && showPoster()) {
+            Box(Modifier.padding(top = 12.dp)) {
+                ScenarioPicker(topic = null, open = onOpenPublicWeb, poster = true)
+            }
+        }
     }
 }
 
@@ -845,6 +860,8 @@ private data class CatalogAddressFieldActions(
     val onOpenPublicWeb: ((java.net.URI) -> Unit)?,
     val onHideKeyboard: () -> Unit,
     val suggestions: CatalogSuggestions?,
+    val filters: CatalogFilterPresentation,
+    val filtersExpanded: MutableState<Boolean>,
 )
 
 @Suppress("FunctionNaming")
@@ -892,7 +909,7 @@ private fun CatalogSearchAddressField(
             onOpenAddress = ::openTypedAddress,
             onHideKeyboard = actions.onHideKeyboard,
         )
-        CatalogSearchFieldLayout.Content(addressInput, compact, canOpenAddress, textActions)
+        CatalogSearchFieldLayout.Content(addressInput, compact, textActions, actions)
         if (focused && !address.suppressAddressOpening) {
             CatalogSuggestionRail(actions.suggestions, addressInput) { phrase ->
                 address.edit(phrase)
@@ -951,8 +968,8 @@ private object CatalogSearchFieldLayout {
     fun Content(
         addressInput: CatalogAddressInput,
         compact: Boolean,
-        canOpenAddress: Boolean,
         textActions: CatalogSearchTextActions,
+        actions: CatalogAddressFieldActions,
     ) {
         val slots = CatalogSearchSlotLayout.resolve(
             compact = compact,
@@ -965,12 +982,17 @@ private object CatalogSearchFieldLayout {
             CatalogSearchTextField(
                 addressInput = addressInput,
                 compact = compact,
-                canOpenAddress = canOpenAddress,
+                canOpenAddress = actions.onOpenPublicWeb != null,
                 actions = textActions,
                 modifier = Modifier.weight(1f),
             )
             if (slots.showSiblingClear) {
                 CatalogClearAddressButton(onClear = textActions.onClear)
+            }
+            if (actions.filters.intent != null && !catalogUsesWrappedLayout()) {
+                Box(Modifier.padding(start = 10.dp)) {
+                    RefinementToggle(actions.filters, actions.filtersExpanded, iconOnly = true)
+                }
             }
         }
         if (slots.showCompactPaste) {
@@ -1092,7 +1114,7 @@ private object CatalogSearchDecoration {
     private fun Placeholder() {
         Column {
             // Keep the search-or-address distinction visible next to the Paste key.
-            Text(stringResource(R.string.catalog_search_or_address))
+            Text(stringResource(R.string.catalog_search_or_address), style = MaterialTheme.typography.bodyMedium)
             if (LocalShellSlots.current == null) {
                 Text(
                     stringResource(R.string.wave12_catalog_address_example, CatalogAddressInput.EXAMPLE_HOST),
@@ -1113,9 +1135,9 @@ private object CatalogSearchDecoration {
         cursorColor = Firma.accent,
         errorCursorColor = MaterialTheme.colorScheme.error,
         focusedBorderColor = Firma.accent,
-        unfocusedBorderColor = Firma.control,
+        unfocusedBorderColor = Firma.border,
         errorBorderColor = MaterialTheme.colorScheme.error,
-        focusedLeadingIconColor = JuntaMutedInk,
+        focusedLeadingIconColor = Firma.accentText,
         unfocusedLeadingIconColor = JuntaMutedInk,
         errorLeadingIconColor = MaterialTheme.colorScheme.error,
         focusedPlaceholderColor = JuntaMutedInk,
@@ -1140,7 +1162,7 @@ private fun CatalogSearchFieldActions(
         if (searchText.isEmpty() && onPaste != null) {
             TextButton(
                 onClick = onPaste,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("catalog-address-paste"),
+                modifier = Modifier.heightIn(min = 48.dp).cobrePress().testTag("catalog-address-paste"),
             ) {
                 Text(
                     text = stringResource(R.string.catalog_address_paste),
