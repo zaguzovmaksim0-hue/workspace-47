@@ -76,12 +76,12 @@ class SavedCertificatesSectionTest {
     @Test
     fun fullCatalogueShowsAnActionableMessage() = assertCatalogError(
         "CATALOG_FULL",
-        "El catálogo de certificados está lleno. Elimina un certificado guardado para añadir otro.",
+        "No caben más certificados. Elimina uno de la lista para añadir otro.",
     )
 
     @Test
     fun duplicateDocumentShowsAlreadySavedInsteadOfTheGenericError() = assertCatalogError(
-        "ALREADY_SAVED", "Este documento ya está guardado en el catálogo.",
+        "ALREADY_SAVED", "Este documento ya figura en tu lista de certificados.",
     )
 
     private fun assertCatalogError(name: String, message: String) {

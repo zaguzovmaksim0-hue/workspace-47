@@ -67,9 +67,9 @@ class BrowserPopupConfirmationDialogTest {
                 "does not give permission to use your certificate",
             ),
             "ca" to listOf(
-                "no has tocat res per obrir-la", "Encara no sabem quina pàgina s’obrirà.",
+                "no heu premut per obrir-la", "Encara no sabem quina pàgina s’obrirà.",
                 "s’obrirà per separat", "no s’apliquen a la nova",
-                "no dona permís per utilitzar el teu certificat",
+                "no dona permís per utilitzar el vostre certificat",
             ),
             "eu" to listOf(
                 "ezer sakatu ez baduzu ere", "Oraindik ez dakigu zein orri irekiko den.",

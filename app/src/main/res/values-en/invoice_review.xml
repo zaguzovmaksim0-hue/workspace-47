@@ -5,7 +5,7 @@
     <string name="invoice_review_series">Series: %1$s</string>
     <string name="invoice_review_seller">Issuer: %1$s\nTax ID (NIF): %2$s</string>
     <string name="invoice_review_buyer">Recipient: %1$s\nTax ID (NIF): %2$s</string>
-    <string name="invoice_review_centre">Tax ID (NIF): %1$s · Centre role: %2$s · Code (DIR3 if applicable): %3$s</string>
+    <string name="invoice_review_centre">Centre for tax ID %1$s · Role: %2$s · Code (DIR3 if applicable): %3$s</string>
     <string name="invoice_review_no_centre">The invoice lists no administrative centres for the recipient.</string>
     <string name="invoice_review_base">Amount before tax: %1$s %2$s</string>
     <string name="invoice_review_vat">VAT (IVA): %1$s %2$s</string>

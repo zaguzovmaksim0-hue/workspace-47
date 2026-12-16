@@ -5,7 +5,7 @@
     <string name="invoice_review_series">Seriea: %1$s</string>
     <string name="invoice_review_seller">Jaulkitzailea: %1$s\nIFZ: %2$s</string>
     <string name="invoice_review_buyer">Hartzailea: %1$s\nIFZ: %2$s</string>
-    <string name="invoice_review_centre">IFZ: %1$s · Zentroaren eginkizuna: %2$s · Kodea (DIR3, hala badagokio): %3$s</string>
+    <string name="invoice_review_centre">Zentroa (%1$s IFZ) · Eginkizuna: %2$s · Kodea (DIR3, hala badagokio): %3$s</string>
     <string name="invoice_review_no_centre">Fakturak ez du hartzailearen administrazio-zentrorik adierazten.</string>
     <string name="invoice_review_base">Zenbatekoa zergak aplikatu aurretik: %1$s %2$s</string>
     <string name="invoice_review_vat">BEZa (IVA): %1$s %2$s</string>

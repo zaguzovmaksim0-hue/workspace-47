@@ -15,7 +15,7 @@
     <string name="offline_verification_verify">Verificar</string>
     <string name="offline_verification_close">Tancar</string>
     <string name="offline_verification_cancel">Cancel·lar i esborrar la selecció</string>
-    <string name="offline_verification_progress">S’està comprovant la signatura…</string>
+    <string name="offline_verification_progress">Comprovant la signatura…</string>
     <string name="offline_verification_cancellation_note">Si cancel·les, es descarta el resultat. La comprovació pot trigar a aturar-se. Quan acabi, s’esborraran les dades temporals i podràs començar-ne una altra.</string>
     <string name="offline_verification_verified">La signatura coincideix amb el contingut signat. Això no garanteix que el certificat sigui vàlid ni de confiança.</string>
     <string name="offline_verification_signer_count">Signatures que coincideixen amb el contingut signat: %1$d</string>
